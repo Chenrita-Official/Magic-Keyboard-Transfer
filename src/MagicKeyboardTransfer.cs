@@ -4,7 +4,7 @@ using System.Windows.Forms;
 using System.Runtime.InteropServices;
 using System.Diagnostics;
 using System.Threading;
-[assembly:System.Reflection.AssemblyFileVersion("1.0.4.0")]
+[assembly:System.Reflection.AssemblyFileVersion("1.0.5.0")]
 [assembly:System.Reflection.AssemblyTitle("Magic Keyboard Transfer")]
 [assembly:System.Reflection.AssemblyProduct("Magic Keyboard Transfer")]
 class MagicKeyboardTransfer {
@@ -62,7 +62,7 @@ class MagicKeyboardTransfer {
  hover=dark?Color.FromArgb(62,62,62):Color.FromArgb(232,232,232);
  accent=dark?Color.FromArgb(115,205,255):Color.FromArgb(0,95,160);
  if(SystemInformation.HighContrast){bg=SystemColors.Menu;fg=SystemColors.MenuText;hover=SystemColors.Highlight;line=accent=fg;}}
- public Bitmap glass;
+ public ToolStripItem pressed;public bool lit;public Bitmap glass;
  [DllImport("dwmapi.dll")]static extern int DwmGetColorizationColor(out uint value,out bool opaque);
  public void Frost(Rectangle rect,bool dark){
  if(glass!=null){glass.Dispose();glass=null;}
@@ -100,7 +100,7 @@ class MagicKeyboardTransfer {
  protected override void OnRenderSeparator(ToolStripSeparatorRenderEventArgs e){using(var p=new Pen(line))e.Graphics.DrawLine(p,D(8)-e.Item.Bounds.Left,e.Item.Height/2,e.ToolStrip.Width-D(8)-1-e.Item.Bounds.Left,e.Item.Height/2);}
  protected override void OnRenderItemText(ToolStripItemTextRenderEventArgs e){}
  protected override void OnRenderMenuItemBackground(ToolStripItemRenderEventArgs e){
- var i=e.Item;var g=e.Graphics;bool title=i.Text==Title,hot=i.Selected&&!title;
+ var i=e.Item;var g=e.Graphics;bool title=i.Text==Title,hot=!title&&(pressed==null?i.Selected:pressed==i&&lit);
  int row=i.Height-(i==i.Owner.Items[i.Owner.Items.Count-1]?Math.Max(0,D(5)-2):0);int inset=D(5);g.SmoothingMode=System.Drawing.Drawing2D.SmoothingMode.AntiAlias; if(glass!=null)g.DrawImageUnscaled(glass,-i.Bounds.X,-i.Bounds.Y); if(hot)using(var b=new SolidBrush(hover))using(var path=Round(inset-i.Bounds.Left,0,i.Owner.Width-2*inset-1,row-1,D(9)))g.FillPath(b,path);
  int left=D(title?13:32);bool hc=hot;Color ink=SystemInformation.HighContrast?SystemColors.HighlightText:(hover.R*299+hover.G*587+hover.B*114>160000?Color.Black:Color.White);
  TextRenderer.DrawText(g,i.Text,i.Font,new Rectangle(left,0,i.Width-left-D(6),row),hc?ink:fg,TextFormatFlags.VerticalCenter|TextFormatFlags.SingleLine|TextFormatFlags.NoPrefix|TextFormatFlags.NoPadding);
@@ -120,7 +120,7 @@ class MagicKeyboardTransfer {
  MinimumSize=new Size(width+2,0);Padding=new Padding(1,skin.D(5),1,skin.D(5));
  foreach(ToolStripItem i in Items){i.AutoSize=false;i.Size=new Size(width,i is ToolStripSeparator?skin.D(7):skin.D(29)+(i==Items[Items.Count-1]?Math.Max(0,skin.D(5)-2):0));}
  }
- protected override void Dispose(bool disposing){base.Dispose(disposing);if(disposing&&normal!=null){normal.Dispose();bold.Dispose();normal=null;}}
+ protected override void Dispose(bool disposing){if(disposing)blink.Dispose();base.Dispose(disposing);if(disposing&&normal!=null){normal.Dispose();bold.Dispose();normal=null;}}
  void ClipCorners(){
  if(skin==null||skin.scale<=0||Width<skin.D(16)||Height<skin.D(16))return;
  using(var path=skin.Round(0,0,Width,Height,skin.D(16)))Region=new Region(path);}
@@ -140,20 +140,38 @@ class MagicKeyboardTransfer {
  protected override void OnOpened(EventArgs e){
  ClipCorners();base.OnOpened(e);RaiseMenu();
  if(Visible)BeginInvoke((MethodInvoker)RaiseMenu);}
- public Popup(int lang){
+ readonly System.Windows.Forms.Timer blink=new System.Windows.Forms.Timer{Interval=65};
+ bool quitAfter,acted; bool Accept(ToolStripItem item){if(skin.pressed==null)return true;if(acted||skin.pressed!=item)return false;acted=true;return true;}
+ protected override void OnMouseUp(MouseEventArgs e){if(skin.pressed==null)base.OnMouseUp(e);} protected override bool ProcessCmdKey(ref Message m,Keys k){if(skin.pressed!=null&&k!=Keys.Escape)return true;return base.ProcessCmdKey(ref m,k);} protected override void OnItemClicked(ToolStripItemClickedEventArgs e){
+ if(skin.pressed!=null)return;
+ if(Visible&&e.ClickedItem.Enabled&&e.ClickedItem is ToolStripMenuItem){
+ acted=false;skin.pressed=e.ClickedItem;skin.lit=false;quitAfter=e.ClickedItem==Items[Items.Count-1];
+ Refresh();blink.Start();}
+ base.OnItemClicked(e);}
+ protected override void OnClosing(ToolStripDropDownClosingEventArgs e){
+ base.OnClosing(e);
+ if(skin.pressed!=null&&e.CloseReason==ToolStripDropDownCloseReason.ItemClicked)e.Cancel=true;}
+ protected override void OnClosed(ToolStripDropDownClosedEventArgs e){
+ blink.Stop();skin.pressed=null;bool quit=quitAfter;quitAfter=false;
+ base.OnClosed(e);if(quit)Application.Exit();}
+ void Pulse(object sender,EventArgs args){
+ if(!skin.lit){skin.lit=true;Refresh();return;}
+ blink.Stop();skin.pressed=null;Close(ToolStripDropDownCloseReason.ItemClicked);}
+
+ public Popup(int lang){blink.Tick+=Pulse;
  var t=labels[lang];ShowImageMargin=false;ShowCheckMargin=false;Renderer=skin;
  var effects=new ToolStripMenuItem(new[]{"动态托盘图标","Dynamic tray icon","トレイアイコンの変化","동적 트레이 아이콘","動態系統匣圖示"}[lang]){Checked=dynamicIcon};
- effects.Click+=delegate{
+ effects.Click+=delegate{if(!Accept(effects))return;
  try{Microsoft.Win32.Registry.SetValue(PrefPath,"DynamicIcon",dynamicIcon?0:1,Microsoft.Win32.RegistryValueKind.DWord);}
  catch(Exception){MessageBox.Show(new[]{"无法保存图标设置。","Could not save icon settings.","アイコン設定を保存できません。","아이콘 설정을 저장할 수 없습니다.","無法儲存圖示設定。"}[lang],Title);return;}
  dynamicIcon=!dynamicIcon;effects.Checked=dynamicIcon;RefreshIcon();};
  var start=new ToolStripMenuItem(t[0]){Checked=EnabledState()};
- Items.AddRange(new ToolStripItem[]{new ToolStripMenuItem(Title){Enabled=false},new ToolStripSeparator(),start,effects,new ToolStripSeparator(),new ToolStripMenuItem(t[1],null,delegate{Application.Exit();})});
+ Items.AddRange(new ToolStripItem[]{new ToolStripMenuItem(Title){Enabled=false},new ToolStripSeparator(),start,effects,new ToolStripSeparator(),new ToolStripMenuItem(t[1],null,delegate{})});
  Opening+=delegate{anchor=Cursor.Position;
  uint x,y;if(GetDpiForMonitor(MonitorFromPoint(anchor,2),0,out x,out y)!=0)x=96;
  bool dark=Convert.ToInt32(Microsoft.Win32.Registry.GetValue(@"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize","AppsUseLightTheme",1))==0;
  Fit(x/96f,dark);start.Checked=EnabledState();PerformLayout();Size=GetPreferredSize(Size.Empty);skin.Frost(new Rectangle(Place(Screen.FromPoint(anchor).WorkingArea,anchor,Size,skin.D(6)),Size),dark);}; Closed+=delegate{if(skin.glass!=null){skin.glass.Dispose();skin.glass=null;}};
- start.Click+=delegate{try{Toggle();start.Checked=EnabledState();}catch(Exception){MessageBox.Show(t[2],Title);}};
+ start.Click+=delegate{if(!Accept(start))return;try{Toggle();start.Checked=EnabledState();}catch(Exception){MessageBox.Show(t[2],Title);}};
  }}
  [DllImport("imm32.dll")]static extern IntPtr ImmGetDefaultIMEWnd(IntPtr h);
  [DllImport("user32.dll")]static extern bool GetGUIThreadInfo(uint id,ref GUI info);
@@ -292,6 +310,8 @@ class Profiles {
  if(Select(list[j]))Remember(j);}catch(COMException){}}
 
 }
+
+
 
 
 

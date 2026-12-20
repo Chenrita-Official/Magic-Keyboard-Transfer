@@ -1,4 +1,4 @@
-# Magic Keyboard Transfer v1.0.4
+# Magic Keyboard Transfer v1.0.5
 
 Windows 10 / 11 托盘工具。用 Caps Lock 切换中英文。右键托盘图标可以设置登录启动、动态托盘图标或退出程序。
 
