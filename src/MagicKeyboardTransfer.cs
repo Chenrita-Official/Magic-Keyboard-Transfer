@@ -4,7 +4,7 @@ using System.Windows.Forms;
 using System.Runtime.InteropServices;
 using System.Diagnostics;
 using System.Threading;
-[assembly:System.Reflection.AssemblyFileVersion("1.0.2.0")]
+[assembly:System.Reflection.AssemblyFileVersion("1.0.3.0")]
 [assembly:System.Reflection.AssemblyTitle("Magic Keyboard Transfer")]
 [assembly:System.Reflection.AssemblyProduct("Magic Keyboard Transfer")]
 class MagicKeyboardTransfer {
@@ -180,6 +180,33 @@ class MagicKeyboardTransfer {
  if(restore.Enabled)RestoreMode();shiftKey=k;oldIme=Ime();oldOpen=Cmd(oldIme,5,0);oldMode=Cmd(oldIme,1,0);}
  if(up){if(k==shiftKey&&oldIme!=IntPtr.Zero)restore.Start();shiftKey=0;}}
 
+ [DllImport("user32.dll")]static extern bool DestroyIcon(IntPtr h);
+ static NotifyIcon tray;static Control dispatch;
+ static Icon[] images=new Icon[4];
+ static int shown=-1;
+ static Icon MakeIcon(Icon original,int state){
+ using(var b=new Bitmap(32,32))using(var g=Graphics.FromImage(b)){
+ g.SmoothingMode=System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+ if((state&2)==0)g.DrawIcon(original,new Rectangle(0,0,32,32));
+ else{
+ using(var path=new System.Drawing.Drawing2D.GraphicsPath()){
+ path.AddPolygon(new PointF[]{new PointF(16,2.5f),new PointF(30,16),new PointF(23,16),new PointF(23,21),new PointF(9,21),new PointF(9,16),new PointF(2,16)});
+ path.AddRectangle(new RectangleF(9,25.5f,14,4));
+ foreach(bool edge in new[]{true,false})using(var p=new Pen(edge?Color.FromArgb(175,22,23,28):Color.White,edge?4.8f:2.8f)){
+ p.LineJoin=System.Drawing.Drawing2D.LineJoin.Round;g.DrawPath(p,path);}}}
+ if((state&1)!=0){
+ g.FillEllipse(Brushes.White,14,14,18,18);
+ using(var green=new SolidBrush(Color.FromArgb(17,183,80)))g.FillEllipse(green,15,15,16,16);
+ using(var p=new Pen(Color.White,2.4f)){
+ p.StartCap=p.EndCap=System.Drawing.Drawing2D.LineCap.Round;p.LineJoin=System.Drawing.Drawing2D.LineJoin.Round;
+ g.DrawLines(p,new PointF[]{new PointF(18.8f,23.1f),new PointF(21.8f,26),new PointF(27.3f,20)});}}
+ IntPtr h=b.GetHicon();try{return (Icon)Icon.FromHandle(h).Clone();}finally{DestroyIcon(h);}}}
+ static void RefreshIcon(){
+ if(tray==null)return;
+ int state=(Control.IsKeyLocked(Keys.CapsLock)?2:0)|((held||space||(shiftKey!=0&&oldIme!=IntPtr.Zero))?1:0);
+ if(shown!=state){tray.Icon=images[state];shown=state;}}
+ static void QueueIcon(){if(tray!=null)dispatch.BeginInvoke((MethodInvoker)RefreshIcon);}
+
  static Hook callback=Filter;
  static IntPtr hook;
  static bool held,longPress,space;
@@ -193,29 +220,32 @@ class MagicKeyboardTransfer {
  if(n>=0 && (Marshal.ReadInt32(l,8)&16)==0){
  int k=Marshal.ReadInt32(l);bool up=(Marshal.ReadInt32(l,8)&128)!=0;
  if(up&&(k==162||k==163||k==17))cycling=false;
- WatchShift(k,up);if(k==20){
+ int priorShift=shiftKey;WatchShift(k,up);if(priorShift!=shiftKey)QueueIcon();if(k==20){
  if(!held&&(up||Down(17)||Down(18)||Down(91)||Down(92)))return CallNextHookEx(hook,n,w,l);
- if(!up&&!held){held=true;longPress=Down(16)||Control.IsKeyLocked(Keys.CapsLock);
+ if(!up&&!held){held=true;QueueIcon();longPress=Down(16)||Control.IsKeyLocked(Keys.CapsLock);
  if(longPress)Tap(20);else hold.Start();}
- if(up&&held){held=false;hold.Stop();if(!longPress)SwitchMode();}
+ if(up&&held){held=false;QueueIcon();hold.Stop();if(!longPress)SwitchMode();}
  return (IntPtr)1;}
  if(k==32 && (space||(!up&&Down(17)&&!Down(91)&&!Down(92)&&!Down(165)))){
- if(!up&&!space){space=true;int mode=Down(16)?3:(Down(18)||cycling?2:1);cycling=true;Profiles.Change(mode);}
- if(up)space=false;return (IntPtr)1;}
+ if(!up&&!space){space=true;QueueIcon();int mode=Down(16)?3:(Down(18)||cycling?2:1);cycling=true;Profiles.Change(mode);}
+ if(up){space=false;QueueIcon();}return (IntPtr)1;}
  }
  return CallNextHookEx(hook,n,w,l);}
  [STAThread] static int Main(string[] args){
  bool fresh;using(var stop=new EventWaitHandle(false,EventResetMode.AutoReset,"Local\\ChenMacInputStop",out fresh)){
  if(args.Length>0&&args[0]=="stop"){stop.Set();return 0;}
  if(!fresh)return 2;
- restore.Tick+=delegate{RestoreMode();};hold.Tick+=delegate{hold.Stop();if(held){longPress=true;Tap(20);}};
- Profiles.Poll();check.Tick+=delegate{Profiles.Poll();};check.Start();
+ restore.Tick+=delegate{RestoreMode();};hold.Tick+=delegate{hold.Stop();if(held){longPress=true;Tap(20);QueueIcon();}};
+ Profiles.Poll();check.Tick+=delegate{RefreshIcon();Profiles.Poll();};check.Start();
  quit.Tick+=delegate{if(stop.WaitOne(0))Application.Exit();};quit.Start();
  hook=SetWindowsHookEx(13,callback,GetModuleHandle(null),0);if(hook==IntPtr.Zero)return 3;
  using(var icon=new NotifyIcon()){
  icon.Icon=System.Drawing.Icon.ExtractAssociatedIcon(Application.ExecutablePath);icon.Text="Magic Keyboard Transfer";
  icon.ContextMenuStrip=new Popup(Locale());
- icon.Visible=true;Application.Run();icon.Visible=false;}
+  dispatch=new Control();IntPtr handle=dispatch.Handle;
+ images[0]=icon.Icon;for(int j=1;j<4;j++)images[j]=MakeIcon(images[0],j);
+ tray=icon;RefreshIcon();icon.Visible=true;Application.Run();tray=null;icon.Visible=false;
+ foreach(var image in images)image.Dispose();}
  UnhookWindowsHookEx(hook);return 0;}}
 }
 
@@ -254,6 +284,8 @@ class Profiles {
  if(Select(list[j]))Remember(j);}catch(COMException){}}
 
 }
+
+
 
 
 
