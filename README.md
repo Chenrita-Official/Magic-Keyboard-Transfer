@@ -1,5 +1,26 @@
 # Magic Keyboard Transfer
 
+[下载最新版 v1.0.8](https://github.com/Chenrita-Official/Magic-Keyboard-Transfer/releases/download/v1.0.8/MagicKeyboardTransfer-1.0.8-Setup.exe) · [校验与安装说明](https://github.com/Chenrita-Official/Magic-Keyboard-Transfer/releases/latest) · [全部版本](https://github.com/Chenrita-Official/Magic-Keyboard-Transfer/releases)
+
+安装包未签名。安装前请阅读[运行行为与隐私](#运行行为与隐私)，包括本机应用检测和卸载提醒。
+
+<details>
+<summary>版本与下载</summary>
+
+| 版本 | 主要功能 | Windows |
+| --- | --- | --- |
+| [v1.0.8](https://github.com/Chenrita-Official/Magic-Keyboard-Transfer/releases/tag/v1.0.8) | Windows 稳定版 | [安装包](https://github.com/Chenrita-Official/Magic-Keyboard-Transfer/releases/download/v1.0.8/MagicKeyboardTransfer-1.0.8-Setup.exe) |
+| [v1.0.7](https://github.com/Chenrita-Official/Magic-Keyboard-Transfer/releases/tag/v1.0.7) | 虚拟桌面切换 | [安装包](https://github.com/Chenrita-Official/Magic-Keyboard-Transfer/releases/download/v1.0.7/MagicKeyboardTransfer-1.0.7-Setup.exe) |
+| [v1.0.6](https://github.com/Chenrita-Official/Magic-Keyboard-Transfer/releases/tag/v1.0.6) | 任务视图与窗口快捷键 | [安装包](https://github.com/Chenrita-Official/Magic-Keyboard-Transfer/releases/download/v1.0.6/MagicKeyboardTransfer-1.0.6-Setup.exe) |
+| [v1.0.5](https://github.com/Chenrita-Official/Magic-Keyboard-Transfer/releases/tag/v1.0.5) | 菜单点击反馈 | [安装包](https://github.com/Chenrita-Official/Magic-Keyboard-Transfer/releases/download/v1.0.5/MagicKeyboardTransfer-1.0.5-Setup.exe) |
+| [v1.0.4](https://github.com/Chenrita-Official/Magic-Keyboard-Transfer/releases/tag/v1.0.4) | 动态图标开关 | [安装包](https://github.com/Chenrita-Official/Magic-Keyboard-Transfer/releases/download/v1.0.4/MagicKeyboardTransfer-1.0.4-Setup.exe) |
+| [v1.0.3](https://github.com/Chenrita-Official/Magic-Keyboard-Transfer/releases/tag/v1.0.3) | 动态托盘状态 | [安装包](https://github.com/Chenrita-Official/Magic-Keyboard-Transfer/releases/download/v1.0.3/MagicKeyboardTransfer-1.0.3-Setup.exe) |
+| [v1.0.2](https://github.com/Chenrita-Official/Magic-Keyboard-Transfer/releases/tag/v1.0.2) | 磨砂菜单与系统强调色 | [安装包](https://github.com/Chenrita-Official/Magic-Keyboard-Transfer/releases/download/v1.0.2/MagicKeyboardTransfer-1.0.2-Setup.exe) |
+| [v1.0.1](https://github.com/Chenrita-Official/Magic-Keyboard-Transfer/releases/tag/v1.0.1) | 托盘菜单定位修复 | [安装包](https://github.com/Chenrita-Official/Magic-Keyboard-Transfer/releases/download/v1.0.1/MagicKeyboardTransfer-1.0.1-Setup.exe) |
+| [v1.0.0](https://github.com/Chenrita-Official/Magic-Keyboard-Transfer/releases/tag/v1.0.0) | 首个 Windows 安装版 | [安装包](https://github.com/Chenrita-Official/Magic-Keyboard-Transfer/releases/download/v1.0.0/MagicKeyboardTransfer-1.0.0-Setup.exe) |
+
+</details>
+
 Windows 10 / 11 托盘工具。用 Caps Lock 切换中英文，用 Ctrl 和方向键切换虚拟桌面。右键托盘图标可以设置登录启动、动态托盘图标或退出程序。
 
 ![默认、转换中、大写锁定和大写锁定转换中四种状态](assets/status103.png)
@@ -27,7 +48,7 @@ Windows 10 / 11 托盘工具。用 Caps Lock 切换中英文，用 Ctrl 和方�
 
 ## 从源码构建
 
-在 Windows 上安装 .NET Framework 4.8，在项目根目录打开 PowerShell 运行以下命令。仓库只提供源码和构建资源。
+在 Windows 上安装 .NET Framework 4.8，在项目根目录打开 PowerShell 运行以下命令。安装包通过 GitHub Releases 分发。
 
 ```powershell
 .\build.ps1 -AppOnly
@@ -47,3 +68,4 @@ Windows 10 / 11 托盘工具。用 Caps Lock 切换中英文，用 Ctrl 和方�
 源码公开，仅限非商业、非营利用途。禁止商业使用和任何形式的盈利。修改和再分发须保留相同限制。详见 [LICENSE](LICENSE)。
 
 [简体中文安装器翻译](https://github.com/jrsoftware/issrc/blob/is-6_4_3/Files/Languages/Unofficial/ChineseSimplified.isl) 来自 Inno Setup 项目，由原作者维护，适用其原有许可。
+
