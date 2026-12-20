@@ -1,14 +1,15 @@
 # Magic Keyboard Transfer
 
-[下载最新版 v1.0.8](https://github.com/Chenrita-Official/Magic-Keyboard-Transfer/releases/download/v1.0.8/MagicKeyboardTransfer-1.0.8-Setup.exe) · [校验与安装说明](https://github.com/Chenrita-Official/Magic-Keyboard-Transfer/releases/latest) · [全部版本](https://github.com/Chenrita-Official/Magic-Keyboard-Transfer/releases)
+[下载最新正式版](https://github.com/Chenrita-Official/Magic-Keyboard-Transfer/releases/latest) · [全部版本](https://github.com/Chenrita-Official/Magic-Keyboard-Transfer/releases)
 
-安装包未签名。安装前请阅读[运行行为与隐私](#运行行为与隐私)，包括本机应用检测和卸载提醒。
+v1.1.0 默认开启自动更新，可在托盘右键菜单中关闭。安装包未签名。安装前请阅读[运行行为与隐私](#运行行为与隐私)，包括本机应用检测和卸载提醒。
 
 <details>
 <summary>版本与下载</summary>
 
 | 版本 | 主要功能 | Windows |
 | --- | --- | --- |
+| [v1.1.0](https://github.com/Chenrita-Official/Magic-Keyboard-Transfer/releases/tag/v1.1.0) | 托盘菜单淡出动画与自动更新 | [安装包](https://github.com/Chenrita-Official/Magic-Keyboard-Transfer/releases/download/v1.1.0/MagicKeyboardTransfer-1.1.0-Setup.exe) |
 | [v1.0.8](https://github.com/Chenrita-Official/Magic-Keyboard-Transfer/releases/tag/v1.0.8) | Windows 稳定版 | [安装包](https://github.com/Chenrita-Official/Magic-Keyboard-Transfer/releases/download/v1.0.8/MagicKeyboardTransfer-1.0.8-Setup.exe) |
 | [v1.0.7](https://github.com/Chenrita-Official/Magic-Keyboard-Transfer/releases/tag/v1.0.7) | 虚拟桌面切换 | [安装包](https://github.com/Chenrita-Official/Magic-Keyboard-Transfer/releases/download/v1.0.7/MagicKeyboardTransfer-1.0.7-Setup.exe) |
 | [v1.0.6](https://github.com/Chenrita-Official/Magic-Keyboard-Transfer/releases/tag/v1.0.6) | 任务视图与窗口快捷键 | [安装包](https://github.com/Chenrita-Official/Magic-Keyboard-Transfer/releases/download/v1.0.6/MagicKeyboardTransfer-1.0.6-Setup.exe) |
