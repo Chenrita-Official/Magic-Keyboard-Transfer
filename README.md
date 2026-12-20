@@ -1,6 +1,6 @@
-# Magic Keyboard Transfer v1.0.6
+# Magic Keyboard Transfer v1.0.7
 
-Windows 10 / 11 托盘工具。用 Caps Lock 切换中英文。右键托盘图标可以设置登录启动、动态托盘图标或退出程序。
+Windows 10 / 11 托盘工具。用 Caps Lock 切换中英文，用 Ctrl 和方向键切换虚拟桌面。右键托盘图标可以设置登录启动、动态托盘图标或退出程序。
 
 ![默认、转换中、大写锁定和大写锁定转换中四种状态](assets/status103.png)
 
@@ -13,6 +13,7 @@ Windows 10 / 11 托盘工具。用 Caps Lock 切换中英文。右键托盘图�
 | Ctrl + 空格 | 切回上次使用的输入源，按住 Ctrl 连按空格继续轮换 |
 | Ctrl + 左 Alt + 空格、Ctrl + Shift + 空格 | 顺向、逆向切换输入源 |
 | Ctrl + ↑ | 打开任务视图 |
+| Ctrl + ← / → | 切换虚拟桌面，覆盖按词移动光标，同时拦截 Win + Ctrl + ← / → |
 | Alt + M | 最小化当前窗口 |
 | Alt + Shift + Q | 请求关闭当前应用，可能同时关闭同一进程的多个窗口 |
 

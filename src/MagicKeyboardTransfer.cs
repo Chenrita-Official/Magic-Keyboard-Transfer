@@ -4,7 +4,7 @@ using System.Windows.Forms;
 using System.Runtime.InteropServices;
 using System.Diagnostics;
 using System.Threading;
-[assembly:System.Reflection.AssemblyFileVersion("1.0.6.0")]
+[assembly:System.Reflection.AssemblyFileVersion("1.0.7.0")]
 [assembly:System.Reflection.AssemblyTitle("Magic Keyboard Transfer")]
 [assembly:System.Reflection.AssemblyProduct("Magic Keyboard Transfer")]
 class MagicKeyboardTransfer {
@@ -267,7 +267,20 @@ class MagicKeyboardTransfer {
  if(left)Key(162,true);if(right)Key(163,true);
  Key(91,false);Tap(9);Key(91,true);
  if(left)Key(162,false);if(right)Key(163,false);}
+ static int desktopKeys;
+ static bool DesktopKey(int k,bool up){
+ int bit=k==37?8:16;
+ if((desktopKeys&bit)!=0){
+ if(up){desktopKeys&=~bit;activeKeys&=~bit;QueueIcon();}
+ return true;}
+ if(up||!Down(17)||Down(16)||Down(18))return false;
+ desktopKeys|=bit;
+ if(Down(91)||Down(92)){Tap(232);return true;}
+ activeKeys|=bit;QueueIcon();
+ Key(91,false);Tap((byte)k);Key(91,true);
+ return true;}
  static bool Shortcut(int k,bool up){
+ if(k==37||k==39)return DesktopKey(k,up);
  int bit=k==38?1:k==77?2:k==81?4:0;
  if(bit==0)return false;
  if((activeKeys&bit)!=0){if(up){activeKeys&=~bit;QueueIcon();}return true;}
@@ -287,7 +300,7 @@ class MagicKeyboardTransfer {
 
  static System.Windows.Forms.Timer hold=new System.Windows.Forms.Timer{Interval=400},check=new System.Windows.Forms.Timer{Interval=230},quit=new System.Windows.Forms.Timer{Interval=300};
  static bool Down(int k){return GetAsyncKeyState(k)<0;}
- static void Key(byte k,bool up){keybd_event(k,0,(up?2u:0u)|(k==91||k==163?1u:0u),UIntPtr.Zero);}
+ static void Key(byte k,bool up){keybd_event(k,0,(up?2u:0u)|(k==37||k==39||k==91||k==163?1u:0u),UIntPtr.Zero);}
  static void Tap(byte k){Key(k,false);Key(k,true);}
  static bool cycling;
  static IntPtr Filter(int n,IntPtr w,IntPtr l){
@@ -358,6 +371,7 @@ class Profiles {
  if(Select(list[j]))Remember(j);}catch(COMException){}}
 
 }
+
 
 
 
