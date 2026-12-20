@@ -4,7 +4,7 @@ using System.Windows.Forms;
 using System.Runtime.InteropServices;
 using System.Diagnostics;
 using System.Threading;
-[assembly:System.Reflection.AssemblyFileVersion("1.0.8.0")]
+[assembly:System.Reflection.AssemblyFileVersion("1.1.0.0")]
 [assembly:System.Reflection.AssemblyTitle("Magic Keyboard Transfer")]
 [assembly:System.Reflection.AssemblyProduct("Magic Keyboard Transfer")]
 class MagicKeyboardTransfer {
@@ -165,8 +165,12 @@ class MagicKeyboardTransfer {
  try{Microsoft.Win32.Registry.SetValue(PrefPath,"DynamicIcon",dynamicIcon?0:1,Microsoft.Win32.RegistryValueKind.DWord);}
  catch(Exception){MessageBox.Show(new[]{"无法保存图标设置。","Could not save icon settings.","アイコン設定を保存できません。","아이콘 설정을 저장할 수 없습니다.","無法儲存圖示設定。"}[lang],Title);return;}
  dynamicIcon=!dynamicIcon;effects.Checked=dynamicIcon;RefreshIcon();};
+ var updates=new ToolStripMenuItem(new[]{"自动更新","Automatic updates","自動更新","자동 업데이트","自動更新"}[lang]){Checked=Updates.Enabled()};
+ updates.Click+=delegate{if(!Accept(updates))return;
+ try{Updates.Set(!updates.Checked);updates.Checked=Updates.Enabled();}
+ catch(Exception){MessageBox.Show(new[]{"无法保存更新设置。","Could not save update settings.","更新設定を保存できません。","업데이트 설정을 저장할 수 없습니다.","無法儲存更新設定。"}[lang],Title);}};
  var start=new ToolStripMenuItem(t[0]){Checked=EnabledState()};
- Items.AddRange(new ToolStripItem[]{new ToolStripMenuItem(Title){Enabled=false},new ToolStripSeparator(),start,effects,new ToolStripSeparator(),new ToolStripMenuItem(t[1],null,delegate{})});
+ Items.AddRange(new ToolStripItem[]{new ToolStripMenuItem(Title){Enabled=false},new ToolStripSeparator(),start,effects,updates,new ToolStripSeparator(),new ToolStripMenuItem(t[1],null,delegate{})});
  Opening+=delegate{anchor=Cursor.Position;
  uint x,y;if(GetDpiForMonitor(MonitorFromPoint(anchor,2),0,out x,out y)!=0)x=96;
  bool dark=Convert.ToInt32(Microsoft.Win32.Registry.GetValue(@"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize","AppsUseLightTheme",1))==0;
@@ -411,7 +415,7 @@ class MagicKeyboardTransfer {
  icon.ContextMenuStrip=new Popup(Locale());
   dispatch=new Control();IntPtr handle=dispatch.Handle;
  images[0]=icon.Icon;for(int j=1;j<4;j++)images[j]=MakeIcon(images[0],j);
- tray=icon;RefreshIcon();icon.Visible=true;Reminder.Start();Application.Run();tray=null;icon.Visible=false;
+ tray=icon;RefreshIcon();icon.Visible=true;Reminder.Start();Updates.Start();Application.Run();tray=null;icon.Visible=false;
  foreach(var image in images)image.Dispose();}
  UnhookWindowsHookEx(hook);return 0;}}
 }
@@ -451,6 +455,7 @@ class Profiles {
  if(Select(list[j]))Remember(j);}catch(COMException){}}
 
 }
+
 
 
 
