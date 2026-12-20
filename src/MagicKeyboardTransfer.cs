@@ -1,0 +1,213 @@
+﻿using System.Drawing;
+using System;
+using System.Windows.Forms;
+using System.Runtime.InteropServices;
+using System.Diagnostics;
+using System.Threading;
+[assembly:System.Reflection.AssemblyTitle("Magic Keyboard Transfer")]
+[assembly:System.Reflection.AssemblyProduct("Magic Keyboard Transfer")]
+class MagicKeyboardTransfer {
+ delegate IntPtr Hook(int n,IntPtr w,IntPtr l);
+ [DllImport("user32.dll",SetLastError=true)] static extern IntPtr SetWindowsHookEx(int k,Hook h,IntPtr m,uint t);
+ [DllImport("user32.dll")] static extern bool UnhookWindowsHookEx(IntPtr h);
+ [DllImport("user32.dll")] static extern IntPtr CallNextHookEx(IntPtr h,int n,IntPtr w,IntPtr l);
+ [DllImport("kernel32.dll")] static extern IntPtr GetModuleHandle(string s);
+ [DllImport("user32.dll")] static extern short GetAsyncKeyState(int key);
+ [DllImport("user32.dll")] static extern void keybd_event(byte k,byte scan,uint flags,UIntPtr extra);
+ [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+ [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h,IntPtr p);
+ [DllImport("user32.dll")] static extern IntPtr GetKeyboardLayout(uint t);
+ const string Title="Magic Keyboard Transfer", RunPath=@"Software\Microsoft\Windows\CurrentVersion\Run";
+ [DllImport("kernel32.dll")] static extern int GetUserGeoID(int kind);
+ [DllImport("kernel32.dll",CharSet=CharSet.Unicode)] static extern int GetGeoInfoW(int id,int kind,System.Text.StringBuilder result,int length,int lang);
+ [DllImport("kernel32.dll")] static extern ushort GetUserDefaultUILanguage();
+ static double Coord(int id,int kind){
+ var b=new System.Text.StringBuilder(64);double x;
+ return GetGeoInfoW(id,kind,b,64,0)>0&&double.TryParse(b.ToString(),System.Globalization.NumberStyles.Float,System.Globalization.CultureInfo.InvariantCulture,out x)?x*Math.PI/180:double.NaN;}
+ static int Language(string code,int geo){
+ switch(code){case "zh":return 0;case "en":return 1;case "ja":return 2;case "ko":return 3;}
+ double lat=Coord(geo,2),lon=Coord(geo,3),best=-2;int choice=1;
+ string[] groups={"CN TW HK MO","GB US CA AU NZ IE SG IN PH ZA NG KE GH PK MY JM TT BS BZ FJ PG UG TZ BW ZM ZW MT","JP","KR KP"};
+ for(int j=0;j<groups.Length;j++)foreach(string country in groups[j].Split(' ')){
+ try{int id=new System.Globalization.RegionInfo(country).GeoId;
+ double a=Coord(id,2),b=Coord(id,3);
+ double score=Math.Sin(lat)*Math.Sin(a)+Math.Cos(lat)*Math.Cos(a)*Math.Cos(lon-b);
+ if(score>best){best=score;choice=j;}}catch(ArgumentException){}}
+ return choice;}
+ static string[][] labels={
+ new[]{"开机启动","退出","无法更改开机启动设置。"},
+ new[]{"Start at sign-in","Quit","Could not change the startup setting."},
+ new[]{"ログイン時に起動","終了","起動設定を変更できませんでした。"},
+ new[]{"로그인 시 자동 실행","종료","자동 실행 설정을 변경할 수 없습니다."},
+ new[]{"開機啟動","結束","無法變更開機啟動設定。"}};
+ static int Locale(){
+ try{var c=System.Globalization.CultureInfo.GetCultureInfo(GetUserDefaultUILanguage());
+ if(c.Parent.Name=="zh-Hant"||c.Name=="zh-Hant")return 4;
+ return Language(c.TwoLetterISOLanguageName,GetUserGeoID(16));}catch(ArgumentException){return 1;}}
+ static bool EnabledState(){
+ return string.Equals((Microsoft.Win32.Registry.GetValue(@"HKEY_CURRENT_USER\"+RunPath,Title,"") as string??"").Trim('"'),Application.ExecutablePath,StringComparison.OrdinalIgnoreCase);}
+ static void Toggle(){
+ using(var key=Microsoft.Win32.Registry.CurrentUser.CreateSubKey(RunPath)){
+ if(EnabledState())key.DeleteValue(Title,false);else key.SetValue(Title,"\""+Application.ExecutablePath+"\"");}}
+ [DllImport("user32.dll")] static extern IntPtr MonitorFromPoint(Point pt,uint flags);
+ [DllImport("shcore.dll")] static extern int GetDpiForMonitor(IntPtr monitor,int mode,out uint x,out uint y);
+ class Skin:ToolStripRenderer {
+ public float scale;public Color bg,fg,line,hover,accent;
+ public int D(int v){return (int)Math.Round(v*scale);}
+ public void Theme(bool dark){
+ bg=dark?Color.FromArgb(38,38,38):Color.FromArgb(252,252,252);
+ fg=dark?Color.WhiteSmoke:Color.FromArgb(28,28,28);
+ line=dark?Color.FromArgb(84,84,84):Color.FromArgb(210,210,210);
+ hover=dark?Color.FromArgb(62,62,62):Color.FromArgb(232,232,232);
+ accent=dark?Color.FromArgb(115,205,255):Color.FromArgb(0,95,160);
+ if(SystemInformation.HighContrast){bg=SystemColors.Menu;fg=SystemColors.MenuText;hover=SystemColors.Highlight;line=accent=fg;}}
+ protected override void OnRenderToolStripBackground(ToolStripRenderEventArgs e){e.Graphics.Clear(bg);}
+ public System.Drawing.Drawing2D.GraphicsPath Round(float x,float y,float w,float h,float diameter){
+ var path=new System.Drawing.Drawing2D.GraphicsPath();
+ path.AddArc(x,y,diameter,diameter,180,90);path.AddArc(x+w-diameter,y,diameter,diameter,270,90);
+ path.AddArc(x+w-diameter,y+h-diameter,diameter,diameter,0,90);path.AddArc(x,y+h-diameter,diameter,diameter,90,90);path.CloseFigure();return path;}
+ protected override void OnRenderToolStripBorder(ToolStripRenderEventArgs e){e.Graphics.SmoothingMode=System.Drawing.Drawing2D.SmoothingMode.AntiAlias;using(var p=new Pen(line))using(var path=Round(0,0,e.ToolStrip.Width-1,e.ToolStrip.Height-1,D(16)))e.Graphics.DrawPath(p,path);}
+ protected override void OnRenderSeparator(ToolStripSeparatorRenderEventArgs e){using(var p=new Pen(line))e.Graphics.DrawLine(p,D(8),e.Item.Height/2,e.Item.Width-D(8),e.Item.Height/2);}
+ protected override void OnRenderItemText(ToolStripItemTextRenderEventArgs e){}
+ protected override void OnRenderMenuItemBackground(ToolStripItemRenderEventArgs e){
+ var i=e.Item;var g=e.Graphics;bool title=i.Text==Title,hot=i.Selected&&!title;
+ if(hot)using(var b=new SolidBrush(hover))using(var path=Round(D(5),0,i.Width-D(10),i.Height,D(9)))g.FillPath(b,path);
+ int left=D(title?13:32);bool hc=hot&&SystemInformation.HighContrast;
+ TextRenderer.DrawText(g,i.Text,i.Font,new Rectangle(left,0,i.Width-left-D(6),i.Height),hc?SystemColors.HighlightText:fg,TextFormatFlags.VerticalCenter|TextFormatFlags.SingleLine|TextFormatFlags.NoPrefix|TextFormatFlags.NoPadding);
+ if(!title&&((ToolStripMenuItem)i).Checked){
+ var state=g.Save();g.SmoothingMode=System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+ using(var p=new Pen(hc?SystemColors.HighlightText:accent,2*scale))g.DrawLines(p,new[]{new Point(D(14),i.Height/2),new Point(D(18),i.Height/2+D(4)),new Point(D(26),i.Height/2-D(5))});g.Restore(state);}
+ }}
+ class Popup:ContextMenuStrip {
+ Skin skin=new Skin();Font normal,bold;
+ public void Fit(float scale,bool dark){
+ skin.scale=scale;skin.Theme(dark);BackColor=skin.bg;
+ if(normal!=null){normal.Dispose();bold.Dispose();}
+ normal=new Font(SystemFonts.MenuFont.FontFamily,12*scale,FontStyle.Regular,GraphicsUnit.Pixel);
+ bold=new Font(normal,FontStyle.Bold);
+ int width=skin.D(198);
+ foreach(ToolStripItem i in Items){i.Font=i==Items[0]?bold:normal;width=Math.Max(width,TextRenderer.MeasureText(i.Text,i.Font).Width+skin.D(40));}
+ MinimumSize=new Size(width+2,0);Padding=new Padding(1,skin.D(5),1,skin.D(5));
+ foreach(ToolStripItem i in Items){i.AutoSize=false;i.Size=new Size(width,i is ToolStripSeparator?skin.D(7):skin.D(29));}
+ }
+ protected override void Dispose(bool disposing){base.Dispose(disposing);if(disposing&&normal!=null){normal.Dispose();bold.Dispose();normal=null;}}
+ void ClipCorners(){
+ if(skin==null||skin.scale<=0||Width<skin.D(16)||Height<skin.D(16))return;
+ using(var path=skin.Round(0,0,Width,Height,skin.D(16)))Region=new Region(path);}
+ protected override void OnSizeChanged(EventArgs e){base.OnSizeChanged(e);ClipCorners();}
+ protected override void OnOpened(EventArgs e){ClipCorners();base.OnOpened(e);}
+ public Popup(int lang){
+ var t=labels[lang];ShowImageMargin=false;ShowCheckMargin=false;Renderer=skin;
+ var start=new ToolStripMenuItem(t[0]){Checked=EnabledState()};
+ Items.AddRange(new ToolStripItem[]{new ToolStripMenuItem(Title){Enabled=false},new ToolStripSeparator(),start,new ToolStripSeparator(),new ToolStripMenuItem(t[1],null,delegate{Application.Exit();})});
+ Opening+=delegate{
+ uint x,y;if(GetDpiForMonitor(MonitorFromPoint(Cursor.Position,2),0,out x,out y)!=0)x=96;
+ bool dark=Convert.ToInt32(Microsoft.Win32.Registry.GetValue(@"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize","AppsUseLightTheme",1))==0;
+ Fit(x/96f,dark);start.Checked=EnabledState();};
+ start.Click+=delegate{try{Toggle();start.Checked=EnabledState();}catch(Exception){MessageBox.Show(t[2],Title);}};
+ }}
+ [DllImport("imm32.dll")]static extern IntPtr ImmGetDefaultIMEWnd(IntPtr h);
+ [DllImport("user32.dll")]static extern bool GetGUIThreadInfo(uint id,ref GUI info);
+ [StructLayout(LayoutKind.Sequential)]struct GUI{public int size,flags;public IntPtr active,focus,capture,menu,move,caret;public Rectangle rect;}
+ [DllImport("user32.dll")]static extern IntPtr SendMessageTimeout(IntPtr h,int msg,IntPtr w,IntPtr l,uint flags,uint timeout,out IntPtr result);
+ static IntPtr Ime(){
+ GUI g=new GUI();g.size=Marshal.SizeOf(g);
+ uint tid=GetWindowThreadProcessId(GetForegroundWindow(),IntPtr.Zero);
+ if((GetKeyboardLayout(tid).ToInt64()&1023)!=4)return IntPtr.Zero;
+ return ImmGetDefaultIMEWnd(GetGUIThreadInfo(tid,ref g)&&g.focus!=IntPtr.Zero?g.focus:GetForegroundWindow());}
+ static int Cmd(IntPtr h,int cmd,int val){
+ IntPtr r;if(h==IntPtr.Zero||SendMessageTimeout(h,0x283,(IntPtr)cmd,(IntPtr)val,2,35,out r)==IntPtr.Zero)return -1;
+ return (int)r;}
+ static IntPtr oldIme;static int oldOpen,oldMode,shiftKey;
+ static System.Windows.Forms.Timer restore=new System.Windows.Forms.Timer{Interval=30};
+ static void RestoreMode(){
+ restore.Stop();if(oldIme==IntPtr.Zero||oldIme!=Ime())return;
+ if(oldOpen>=0&&Cmd(oldIme,5,0)!=oldOpen)Cmd(oldIme,6,oldOpen);
+ if(oldOpen==1&&oldMode>=0&&Cmd(oldIme,1,0)!=oldMode)Cmd(oldIme,2,oldMode);}
+ static void SwitchMode(){
+ if(restore.Enabled)RestoreMode();
+ var h=Ime();int open=Cmd(h,5,0);
+ if(open<0){Profiles.Change(0);return;}
+ if(Profiles.Pinyin()&&open==1){int mode=Cmd(h,1,0);if(mode>=0){Cmd(h,2,mode^1);return;}}
+ Cmd(h,6,open==0?1:0);}
+ static void WatchShift(int k,bool up){
+ if(k!=160&&k!=161&&k!=16){shiftKey=0;return;}
+ if(!up&&shiftKey==0&&!Down(16)&&!Down(17)&&!Down(18)&&!Down(91)&&!Down(92)){
+ if(restore.Enabled)RestoreMode();shiftKey=k;oldIme=Ime();oldOpen=Cmd(oldIme,5,0);oldMode=Cmd(oldIme,1,0);}
+ if(up){if(k==shiftKey&&oldIme!=IntPtr.Zero)restore.Start();shiftKey=0;}}
+
+ static Hook callback=Filter;
+ static IntPtr hook;
+ static bool held,longPress,space;
+
+ static System.Windows.Forms.Timer hold=new System.Windows.Forms.Timer{Interval=400},check=new System.Windows.Forms.Timer{Interval=230},quit=new System.Windows.Forms.Timer{Interval=300};
+ static bool Down(int k){return GetAsyncKeyState(k)<0;}
+ static void Key(byte k,bool up){keybd_event(k,0,(up?2u:0u)|(k==91||k==163?1u:0u),UIntPtr.Zero);}
+ static void Tap(byte k){Key(k,false);Key(k,true);}
+ static bool cycling;
+ static IntPtr Filter(int n,IntPtr w,IntPtr l){
+ if(n>=0 && (Marshal.ReadInt32(l,8)&16)==0){
+ int k=Marshal.ReadInt32(l);bool up=(Marshal.ReadInt32(l,8)&128)!=0;
+ if(up&&(k==162||k==163||k==17))cycling=false;
+ WatchShift(k,up);if(k==20){
+ if(!held&&(up||Down(17)||Down(18)||Down(91)||Down(92)))return CallNextHookEx(hook,n,w,l);
+ if(!up&&!held){held=true;longPress=Down(16)||Control.IsKeyLocked(Keys.CapsLock);
+ if(longPress)Tap(20);else hold.Start();}
+ if(up&&held){held=false;hold.Stop();if(!longPress)SwitchMode();}
+ return (IntPtr)1;}
+ if(k==32 && (space||(!up&&Down(17)&&!Down(91)&&!Down(92)&&!Down(165)))){
+ if(!up&&!space){space=true;int mode=Down(16)?3:(Down(18)||cycling?2:1);cycling=true;Profiles.Change(mode);}
+ if(up)space=false;return (IntPtr)1;}
+ }
+ return CallNextHookEx(hook,n,w,l);}
+ [STAThread] static int Main(string[] args){
+ bool fresh;using(var stop=new EventWaitHandle(false,EventResetMode.AutoReset,"Local\\ChenMacInputStop",out fresh)){
+ if(args.Length>0&&args[0]=="stop"){stop.Set();return 0;}
+ if(!fresh)return 2;
+ restore.Tick+=delegate{RestoreMode();};hold.Tick+=delegate{hold.Stop();if(held){longPress=true;Tap(20);}};
+ Profiles.Poll();check.Tick+=delegate{Profiles.Poll();};check.Start();
+ quit.Tick+=delegate{if(stop.WaitOne(0))Application.Exit();};quit.Start();
+ hook=SetWindowsHookEx(13,callback,GetModuleHandle(null),0);if(hook==IntPtr.Zero)return 3;
+ using(var icon=new NotifyIcon()){
+ icon.Icon=System.Drawing.Icon.ExtractAssociatedIcon(Application.ExecutablePath);icon.Text="Magic Keyboard Transfer";
+ icon.ContextMenuStrip=new Popup(Locale());
+ icon.Visible=true;Application.Run();icon.Visible=false;}
+ UnhookWindowsHookEx(hook);return 0;}}
+}
+
+
+class Profiles {
+ [StructLayout(LayoutKind.Sequential)] public struct Profile {
+ public uint type; public ushort lang; public Guid cls,profile,category; public IntPtr substitute; public uint caps; public IntPtr layout; public uint flags;
+ }
+ [ComImport,Guid("71C6E74C-0F28-11D8-A82A-00065B84435C"),InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+ interface Manager {
+ [PreserveSig]int ActivateProfile(uint type,ushort lang,ref Guid cls,ref Guid profile,IntPtr layout,uint flags);
+ void DeactivateProfile();void GetProfile();void EnumProfiles(ushort lang,out ProfilesEnum e);void ReleaseInputProcessor();void RegisterProfile();void UnregisterProfile();
+ [PreserveSig]int GetActiveProfile(ref Guid cat,out Profile p);
+ }
+ static Manager m=(Manager)Activator.CreateInstance(Type.GetTypeFromCLSID(new Guid("33C53A50-F456-4884-B049-85FD643ECFED")));
+ static Guid cat=new Guid("34745C63-B2F0-4784-8B67-5E12C8701A31");
+ public static Profile Read(){Profile p;m.GetActiveProfile(ref cat,out p);return p;}
+ public static bool Select(Profile p){return m.ActivateProfile(p.type,p.lang,ref p.cls,ref p.profile,p.layout,0x20000000)==0;}
+ [ComImport,Guid("71C6E74D-0F28-11D8-A82A-00065B84435C"),InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+ interface ProfilesEnum{void Clone(); [PreserveSig]int Next(uint count,out Profile p,out uint fetched);}
+ static System.Collections.Generic.List<Profile> list=new System.Collections.Generic.List<Profile>();
+ static int current=-1,previous=-1,cn=-1;
+ public static bool Pinyin(){try{return Read().cls==new Guid("81D4E9C9-1D3B-41BC-9E6C-4B40BF79E35E");}catch(COMException){return false;}}
+ static void Load(){
+ ProfilesEnum e;m.EnumProfiles(0,out e);Profile p;uint got;
+ while(e.Next(1,out p,out got)==0&&got==1){
+ if((p.flags&2)!=0&&(p.type==2||p.category==cat))list.Add(p);}
+ Marshal.ReleaseComObject(e);}
+ public static int Index(){if(list.Count==0)Load();Profile p=Read();return list.FindIndex(q=>q.lang==p.lang&&q.profile==p.profile&&(p.type==1||p.layout==q.layout));}
+ static void Remember(int i){if(i<0||i==current)return;previous=current;current=i;if((list[i].lang&1023)==4)cn=i;}
+ public static void Poll(){try{Remember(Index());}catch(COMException){}}
+ public static void Change(int mode){try{int i=Index();if(i<0||list.Count<2)return;Remember(i);
+ int j=(i+(mode==3?list.Count-1:1))%list.Count;
+ if(mode==1&&previous>=0)j=previous;
+ if(mode==0&&(list[i].lang&1023)!=4){int c=cn>=0?cn:list.FindIndex(q=>(q.lang&1023)==4);if(c>=0)j=c;}
+ if(Select(list[j]))Remember(j);}catch(COMException){}}
+
+}
+
