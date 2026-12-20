@@ -4,7 +4,7 @@ using System.Windows.Forms;
 using System.Runtime.InteropServices;
 using System.Diagnostics;
 using System.Threading;
-[assembly:System.Reflection.AssemblyFileVersion("1.0.5.0")]
+[assembly:System.Reflection.AssemblyFileVersion("1.0.6.0")]
 [assembly:System.Reflection.AssemblyTitle("Magic Keyboard Transfer")]
 [assembly:System.Reflection.AssemblyProduct("Magic Keyboard Transfer")]
 class MagicKeyboardTransfer {
@@ -229,9 +229,57 @@ class MagicKeyboardTransfer {
  IntPtr h=b.GetHicon();try{return (Icon)Icon.FromHandle(h).Clone();}finally{DestroyIcon(h);}}}
  static void RefreshIcon(){
  if(tray==null)return;
- int state=!dynamicIcon?0:(Control.IsKeyLocked(Keys.CapsLock)?2:0)|((held||space||(shiftKey!=0&&oldIme!=IntPtr.Zero))?1:0);
+ int state=!dynamicIcon?0:(Control.IsKeyLocked(Keys.CapsLock)?2:0)|((activeKeys!=0||held||space||(shiftKey!=0&&oldIme!=IntPtr.Zero))?1:0);
  if(shown!=state){tray.Icon=images[state];shown=state;}}
  static void QueueIcon(){if(dynamicIcon&&tray!=null)dispatch.BeginInvoke((MethodInvoker)RefreshIcon);}
+
+ [DllImport("user32.dll")]static extern bool PostMessage(IntPtr h,int msg,IntPtr w,IntPtr l);
+ [DllImport("user32.dll")]static extern bool ShowWindowAsync(IntPtr h,int cmd);
+ [DllImport("user32.dll")]static extern IntPtr GetShellWindow();
+ [DllImport("user32.dll")]static extern bool IsWindowVisible(IntPtr h);
+ [DllImport("user32.dll")]static extern bool IsWindowEnabled(IntPtr h);
+ [DllImport("user32.dll")]static extern IntPtr GetWindow(IntPtr h,uint cmd);
+ [DllImport("user32.dll",CharSet=CharSet.Unicode)]static extern int GetClassName(IntPtr h,System.Text.StringBuilder b,int size);
+ [DllImport("user32.dll")]static extern int GetWindowLongW(IntPtr h,int index);
+ [DllImport("user32.dll")]static extern uint GetWindowThreadProcessId(IntPtr h,out uint pid);
+ delegate bool Visitor(IntPtr h,IntPtr arg);
+ [DllImport("user32.dll")]static extern bool EnumWindows(Visitor fn,IntPtr arg);
+ static uint OwnerPid(IntPtr h){uint pid;GetWindowThreadProcessId(h,out pid);return pid;}
+ static string WindowClass(IntPtr h){var b=new System.Text.StringBuilder(128);GetClassName(h,b,128);return b.ToString();}
+ static bool Desktop(IntPtr h){
+ string c=WindowClass(h);return h==IntPtr.Zero||h==GetShellWindow()||c=="WorkerW"||c=="Progman"||c=="Shell_TrayWnd"||c=="Shell_SecondaryTrayWnd"||c=="Windows.UI.Core.CoreWindow";}
+ static void CloseApplication(IntPtr h){
+ uint pid=OwnerPid(h);if(pid==0||Desktop(h))return;
+ var windows=new System.Collections.Generic.List<IntPtr>();windows.Add(h);
+ if(pid!=OwnerPid(GetShellWindow())&&WindowClass(h)!="ApplicationFrameWindow"&&WindowClass(h)!="#32770"&&GetWindow(h,4)==IntPtr.Zero)
+ EnumWindows(delegate(IntPtr other,IntPtr unused){
+ if(other!=h&&OwnerPid(other)==pid&&IsWindowVisible(other)&&IsWindowEnabled(other)&&GetWindow(other,4)==IntPtr.Zero&&(GetWindowLongW(other,-20)&128)==0&&!Desktop(other))windows.Add(other);return true;},IntPtr.Zero);
+ foreach(var target in windows)if(OwnerPid(target)==pid&&IsWindowEnabled(target))PostMessage(target,0x10,IntPtr.Zero,IntPtr.Zero);}
+ static int activeKeys;
+ static int MatchShortcut(int k,bool ctrl,bool alt,bool shift,bool win){
+ if(win)return 0;
+ if(ctrl&&!alt&&!shift&&k==38)return 1;
+ if(alt&&!ctrl&&!shift&&k==77)return 2;
+ if(alt&&!ctrl&&shift&&k==81)return 4;
+ return 0;}
+ static void TaskView(){
+ bool left=Down(162),right=Down(163);
+ if(left)Key(162,true);if(right)Key(163,true);
+ Key(91,false);Tap(9);Key(91,true);
+ if(left)Key(162,false);if(right)Key(163,false);}
+ static bool Shortcut(int k,bool up){
+ int bit=k==38?1:k==77?2:k==81?4:0;
+ if(bit==0)return false;
+ if((activeKeys&bit)!=0){if(up){activeKeys&=~bit;QueueIcon();}return true;}
+ if(up||MatchShortcut(k,Down(17),Down(18),Down(16),Down(91)||Down(92))==0)return false;
+ activeKeys|=bit;QueueIcon();
+ if(bit==1)TaskView();
+ else{
+ IntPtr h=GetForegroundWindow();Tap(232);
+ if(!Desktop(h)){
+ if(bit==2)ShowWindowAsync(h,6);
+ else dispatch.BeginInvoke((MethodInvoker)delegate{if(h==GetForegroundWindow())CloseApplication(h);});}}
+ return true;}
 
  static Hook callback=Filter;
  static IntPtr hook;
@@ -246,7 +294,7 @@ class MagicKeyboardTransfer {
  if(n>=0 && (Marshal.ReadInt32(l,8)&16)==0){
  int k=Marshal.ReadInt32(l);bool up=(Marshal.ReadInt32(l,8)&128)!=0;
  if(up&&(k==162||k==163||k==17))cycling=false;
- int priorShift=shiftKey;WatchShift(k,up);if(priorShift!=shiftKey)QueueIcon();if(k==20){
+ int priorShift=shiftKey;WatchShift(k,up);if(priorShift!=shiftKey)QueueIcon();if(Shortcut(k,up))return (IntPtr)1;if(k==20){
  if(!held&&(up||Down(17)||Down(18)||Down(91)||Down(92)))return CallNextHookEx(hook,n,w,l);
  if(!up&&!held){held=true;QueueIcon();longPress=Down(16)||Control.IsKeyLocked(Keys.CapsLock);
  if(longPress)Tap(20);else hold.Start();}
@@ -310,6 +358,7 @@ class Profiles {
  if(Select(list[j]))Remember(j);}catch(COMException){}}
 
 }
+
 
 
 
