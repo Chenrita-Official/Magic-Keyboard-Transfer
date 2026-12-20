@@ -2,15 +2,15 @@
 [Setup]
 AppId=MagicKeyboardTransfer.90BF7204
 AppName={#Name}
-AppVersion=1.0.3
-VersionInfoVersion=1.0.3.0
+AppVersion=1.0.4
+VersionInfoVersion=1.0.4.0
 DefaultDirName={localappdata}\Programs\{#Name}
 PrivilegesRequired=lowest
 DisableProgramGroupPage=yes
 AllowNoIcons=yes
 DefaultGroupName={#Name}
 OutputDir=..\dist
-OutputBaseFilename=MagicKeyboardTransfer-1.0.3-Setup
+OutputBaseFilename=MagicKeyboardTransfer-1.0.4-Setup
 SetupIconFile=..\assets\keyboard.ico
 UninstallDisplayIcon={app}\{#Name}.exe
 WizardStyle=modern
@@ -33,6 +33,7 @@ Source: "..\dist\{#Name}.exe"; DestDir: "{app}"; Flags: ignoreversion
 [Icons]
 Name: "{group}\{#Name}"; Filename: "{app}\{#Name}.exe"
 [Registry]
+Root: HKCU; Subkey: "Software\Magic Keyboard Transfer"; ValueType: none; ValueName: "DynamicIcon"; Flags: uninsdeletevalue uninsdeletekeyifempty
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "{#Name}"; ValueData: """{app}\{#Name}.exe"""; Tasks: startup
 [Run]
 Filename: "{app}\{#Name}.exe"; Description: "{cm:LaunchProgram,{#Name}}"; Flags: postinstall nowait skipifsilent

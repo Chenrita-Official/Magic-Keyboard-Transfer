@@ -4,7 +4,7 @@ using System.Windows.Forms;
 using System.Runtime.InteropServices;
 using System.Diagnostics;
 using System.Threading;
-[assembly:System.Reflection.AssemblyFileVersion("1.0.3.0")]
+[assembly:System.Reflection.AssemblyFileVersion("1.0.4.0")]
 [assembly:System.Reflection.AssemblyTitle("Magic Keyboard Transfer")]
 [assembly:System.Reflection.AssemblyProduct("Magic Keyboard Transfer")]
 class MagicKeyboardTransfer {
@@ -101,7 +101,7 @@ class MagicKeyboardTransfer {
  protected override void OnRenderItemText(ToolStripItemTextRenderEventArgs e){}
  protected override void OnRenderMenuItemBackground(ToolStripItemRenderEventArgs e){
  var i=e.Item;var g=e.Graphics;bool title=i.Text==Title,hot=i.Selected&&!title;
- int row=i.Height-(i==i.Owner.Items[4]?Math.Max(0,D(5)-2):0);int inset=D(5);g.SmoothingMode=System.Drawing.Drawing2D.SmoothingMode.AntiAlias; if(glass!=null)g.DrawImageUnscaled(glass,-i.Bounds.X,-i.Bounds.Y); if(hot)using(var b=new SolidBrush(hover))using(var path=Round(inset-i.Bounds.Left,0,i.Owner.Width-2*inset-1,row-1,D(9)))g.FillPath(b,path);
+ int row=i.Height-(i==i.Owner.Items[i.Owner.Items.Count-1]?Math.Max(0,D(5)-2):0);int inset=D(5);g.SmoothingMode=System.Drawing.Drawing2D.SmoothingMode.AntiAlias; if(glass!=null)g.DrawImageUnscaled(glass,-i.Bounds.X,-i.Bounds.Y); if(hot)using(var b=new SolidBrush(hover))using(var path=Round(inset-i.Bounds.Left,0,i.Owner.Width-2*inset-1,row-1,D(9)))g.FillPath(b,path);
  int left=D(title?13:32);bool hc=hot;Color ink=SystemInformation.HighContrast?SystemColors.HighlightText:(hover.R*299+hover.G*587+hover.B*114>160000?Color.Black:Color.White);
  TextRenderer.DrawText(g,i.Text,i.Font,new Rectangle(left,0,i.Width-left-D(6),row),hc?ink:fg,TextFormatFlags.VerticalCenter|TextFormatFlags.SingleLine|TextFormatFlags.NoPrefix|TextFormatFlags.NoPadding);
  if(!title&&((ToolStripMenuItem)i).Checked){
@@ -118,7 +118,7 @@ class MagicKeyboardTransfer {
  int width=skin.D(212);
  foreach(ToolStripItem i in Items){i.Font=i==Items[0]?bold:normal;width=Math.Max(width,TextRenderer.MeasureText(i.Text,i.Font).Width+skin.D(40));}
  MinimumSize=new Size(width+2,0);Padding=new Padding(1,skin.D(5),1,skin.D(5));
- foreach(ToolStripItem i in Items){i.AutoSize=false;i.Size=new Size(width,i is ToolStripSeparator?skin.D(7):skin.D(29)+(i==Items[4]?Math.Max(0,skin.D(5)-2):0));}
+ foreach(ToolStripItem i in Items){i.AutoSize=false;i.Size=new Size(width,i is ToolStripSeparator?skin.D(7):skin.D(29)+(i==Items[Items.Count-1]?Math.Max(0,skin.D(5)-2):0));}
  }
  protected override void Dispose(bool disposing){base.Dispose(disposing);if(disposing&&normal!=null){normal.Dispose();bold.Dispose();normal=null;}}
  void ClipCorners(){
@@ -142,8 +142,13 @@ class MagicKeyboardTransfer {
  if(Visible)BeginInvoke((MethodInvoker)RaiseMenu);}
  public Popup(int lang){
  var t=labels[lang];ShowImageMargin=false;ShowCheckMargin=false;Renderer=skin;
+ var effects=new ToolStripMenuItem(new[]{"动态托盘图标","Dynamic tray icon","トレイアイコンの変化","동적 트레이 아이콘","動態系統匣圖示"}[lang]){Checked=dynamicIcon};
+ effects.Click+=delegate{
+ try{Microsoft.Win32.Registry.SetValue(PrefPath,"DynamicIcon",dynamicIcon?0:1,Microsoft.Win32.RegistryValueKind.DWord);}
+ catch(Exception){MessageBox.Show(new[]{"无法保存图标设置。","Could not save icon settings.","アイコン設定を保存できません。","아이콘 설정을 저장할 수 없습니다.","無法儲存圖示設定。"}[lang],Title);return;}
+ dynamicIcon=!dynamicIcon;effects.Checked=dynamicIcon;RefreshIcon();};
  var start=new ToolStripMenuItem(t[0]){Checked=EnabledState()};
- Items.AddRange(new ToolStripItem[]{new ToolStripMenuItem(Title){Enabled=false},new ToolStripSeparator(),start,new ToolStripSeparator(),new ToolStripMenuItem(t[1],null,delegate{Application.Exit();})});
+ Items.AddRange(new ToolStripItem[]{new ToolStripMenuItem(Title){Enabled=false},new ToolStripSeparator(),start,effects,new ToolStripSeparator(),new ToolStripMenuItem(t[1],null,delegate{Application.Exit();})});
  Opening+=delegate{anchor=Cursor.Position;
  uint x,y;if(GetDpiForMonitor(MonitorFromPoint(anchor,2),0,out x,out y)!=0)x=96;
  bool dark=Convert.ToInt32(Microsoft.Win32.Registry.GetValue(@"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize","AppsUseLightTheme",1))==0;
@@ -183,6 +188,9 @@ class MagicKeyboardTransfer {
  [DllImport("user32.dll")]static extern bool DestroyIcon(IntPtr h);
  static NotifyIcon tray;static Control dispatch;
  static Icon[] images=new Icon[4];
+ const string PrefPath=@"HKEY_CURRENT_USER\Software\Magic Keyboard Transfer";
+ static bool ReadEffects(){try{return Convert.ToInt32(Microsoft.Win32.Registry.GetValue(PrefPath,"DynamicIcon",1)??1)!=0;}catch(Exception){return true;}}
+ static bool dynamicIcon=ReadEffects();
  static int shown=-1;
  static Icon MakeIcon(Icon original,int state){
  using(var b=new Bitmap(32,32))using(var g=Graphics.FromImage(b)){
@@ -203,9 +211,9 @@ class MagicKeyboardTransfer {
  IntPtr h=b.GetHicon();try{return (Icon)Icon.FromHandle(h).Clone();}finally{DestroyIcon(h);}}}
  static void RefreshIcon(){
  if(tray==null)return;
- int state=(Control.IsKeyLocked(Keys.CapsLock)?2:0)|((held||space||(shiftKey!=0&&oldIme!=IntPtr.Zero))?1:0);
+ int state=!dynamicIcon?0:(Control.IsKeyLocked(Keys.CapsLock)?2:0)|((held||space||(shiftKey!=0&&oldIme!=IntPtr.Zero))?1:0);
  if(shown!=state){tray.Icon=images[state];shown=state;}}
- static void QueueIcon(){if(tray!=null)dispatch.BeginInvoke((MethodInvoker)RefreshIcon);}
+ static void QueueIcon(){if(dynamicIcon&&tray!=null)dispatch.BeginInvoke((MethodInvoker)RefreshIcon);}
 
  static Hook callback=Filter;
  static IntPtr hook;
@@ -284,6 +292,8 @@ class Profiles {
  if(Select(list[j]))Remember(j);}catch(COMException){}}
 
 }
+
+
 
 
 
