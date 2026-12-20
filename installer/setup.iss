@@ -2,15 +2,15 @@
 [Setup]
 AppId=MagicKeyboardTransfer.90BF7204
 AppName={#Name}
-AppVersion=1.1.2
-VersionInfoVersion=1.1.2.0
+AppVersion=1.1.0
+VersionInfoVersion=1.1.0.0
 DefaultDirName={localappdata}\Programs\{#Name}
 PrivilegesRequired=lowest
 DisableProgramGroupPage=yes
 AllowNoIcons=yes
 DefaultGroupName={#Name}
 OutputDir=..\dist
-OutputBaseFilename=MagicKeyboardTransfer-1.1.2-Setup
+OutputBaseFilename=MagicKeyboardTransfer-1.1.0-Setup
 SetupIconFile=..\assets\keyboard.ico
 UninstallDisplayIcon={app}\{#Name}.exe
 WizardStyle=modern
@@ -62,7 +62,6 @@ Exec(ExpandConstant('{app}\{#Name}.exe'),'stop','',SW_HIDE,ewWaitUntilTerminated
 Sleep(600);
 end;
 end;
-
 
 
 
