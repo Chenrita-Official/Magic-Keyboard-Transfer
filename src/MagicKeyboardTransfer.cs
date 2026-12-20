@@ -4,7 +4,7 @@ using System.Windows.Forms;
 using System.Runtime.InteropServices;
 using System.Diagnostics;
 using System.Threading;
-[assembly:System.Reflection.AssemblyFileVersion("1.1.0.0")]
+[assembly:System.Reflection.AssemblyFileVersion("1.1.2.0")]
 [assembly:System.Reflection.AssemblyTitle("Magic Keyboard Transfer")]
 [assembly:System.Reflection.AssemblyProduct("Magic Keyboard Transfer")]
 class MagicKeyboardTransfer {
@@ -140,6 +140,48 @@ class MagicKeyboardTransfer {
  protected override void OnOpened(EventArgs e){
  ClipCorners();base.OnOpened(e);RaiseMenu();
  if(Visible)BeginInvoke((MethodInvoker)RaiseMenu);}
+ sealed class FadeLayer:IDisposable{
+ [DllImport("user32.dll",CharSet=CharSet.Unicode)]static extern IntPtr CreateWindowEx(int ex,string cls,string text,int style,int x,int y,int w,int h,IntPtr parent,IntPtr menu,IntPtr inst,IntPtr arg);
+ [DllImport("user32.dll")]static extern bool DestroyWindow(IntPtr h);
+ [DllImport("user32.dll")]static extern int SetWindowRgn(IntPtr h,IntPtr region,bool redraw);
+ [DllImport("gdi32.dll")]static extern IntPtr CreateCompatibleDC(IntPtr dc);
+ [DllImport("gdi32.dll")]static extern bool DeleteDC(IntPtr dc);
+ [DllImport("gdi32.dll")]static extern IntPtr SelectObject(IntPtr dc,IntPtr obj);
+ [DllImport("gdi32.dll")]static extern bool DeleteObject(IntPtr obj);
+ [DllImport("user32.dll")]static extern bool UpdateLayeredWindow(IntPtr h,IntPtr dest,ref Point pos,ref Size size,IntPtr src,ref Point origin,uint key,ref uint blend,uint flags);
+ readonly System.Windows.Forms.Timer frames=new System.Windows.Forms.Timer{Interval=15};
+ readonly Stopwatch clock=new Stopwatch();
+ IntPtr hwnd,dc,bmp,old;Point pos,origin;Size size;
+ public bool exitAfter,IsDisposed;
+ public double Opacity;
+ public FadeLayer(Popup menu){
+ pos=menu.Location;size=menu.Size;
+ try{
+ using(var image=new Bitmap(size.Width,size.Height,System.Drawing.Imaging.PixelFormat.Format32bppRgb)){
+ menu.DrawToBitmap(image,new Rectangle(Point.Empty,size));bmp=image.GetHbitmap();}
+ dc=CreateCompatibleDC(IntPtr.Zero);old=SelectObject(dc,bmp);
+ hwnd=CreateWindowEx(0x080800A8,"STATIC","",unchecked((int)0x80000000),pos.X,pos.Y,size.Width,size.Height,IntPtr.Zero,IntPtr.Zero,IntPtr.Zero,IntPtr.Zero);
+ if(hwnd==IntPtr.Zero||old==IntPtr.Zero)throw new InvalidOperationException();
+ if(menu.Region!=null)using(var g=menu.CreateGraphics()){IntPtr region=menu.Region.GetHrgn(g);if(SetWindowRgn(hwnd,region,false)==0)DeleteObject(region);}
+ frames.Tick+=delegate{double t=clock.Elapsed.TotalMilliseconds/150.0;
+ if(t>=1||!Paint(1-t*t*(3-2*t)))Finish();};
+ }catch{Dispose();throw;}}
+ bool Paint(double alpha){Opacity=alpha;uint blend=((uint)Math.Round(alpha*255))<<16;
+ return UpdateLayeredWindow(hwnd,IntPtr.Zero,ref pos,ref size,dc,ref origin,0,ref blend,2);}
+ public void Play(){
+ if(!Paint(1)||!SetWindowPos(hwnd,new IntPtr(-1),pos.X,pos.Y,size.Width,size.Height,0x50))throw new InvalidOperationException();
+ clock.Start();frames.Start();}
+ public void Finish(){if(IsDisposed)return;Dispose();if(exitAfter)Application.Exit();}
+ public void Dispose(){if(IsDisposed)return;IsDisposed=true;frames.Dispose();
+ if(hwnd!=IntPtr.Zero)DestroyWindow(hwnd);
+ if(old!=IntPtr.Zero)SelectObject(dc,old);if(dc!=IntPtr.Zero)DeleteDC(dc);if(bmp!=IntPtr.Zero)DeleteObject(bmp);}
+ }
+ FadeLayer fade;
+ void BeginFade(){
+ if(!Visible||Width<=0||Height<=0)return;
+ try{if(fade!=null&&!fade.IsDisposed)fade.Finish();fade=new FadeLayer(this);fade.Play();}
+ catch(Exception){if(fade!=null)fade.Dispose();fade=null;}}
+
  readonly System.Windows.Forms.Timer blink=new System.Windows.Forms.Timer{Interval=65};
  bool quitAfter,acted; bool Accept(ToolStripItem item){if(skin.pressed==null)return true;if(acted||skin.pressed!=item)return false;acted=true;return true;}
  protected override void OnMouseUp(MouseEventArgs e){if(skin.pressed==null)base.OnMouseUp(e);} protected override bool ProcessCmdKey(ref Message m,Keys k){if(skin.pressed!=null&&k!=Keys.Escape)return true;return base.ProcessCmdKey(ref m,k);} protected override void OnItemClicked(ToolStripItemClickedEventArgs e){
@@ -150,13 +192,13 @@ class MagicKeyboardTransfer {
  base.OnItemClicked(e);}
  protected override void OnClosing(ToolStripDropDownClosingEventArgs e){
  base.OnClosing(e);
- if(skin.pressed!=null&&e.CloseReason==ToolStripDropDownCloseReason.ItemClicked)e.Cancel=true;}
+ if(blink.Enabled&&skin.pressed!=null&&e.CloseReason==ToolStripDropDownCloseReason.ItemClicked)e.Cancel=true;if(!e.Cancel)BeginFade();}
  protected override void OnClosed(ToolStripDropDownClosedEventArgs e){
  blink.Stop();skin.pressed=null;bool quit=quitAfter;quitAfter=false;
- base.OnClosed(e);if(quit)Application.Exit();}
+ base.OnClosed(e);if(quit){if(fade!=null&&!fade.IsDisposed)fade.exitAfter=true;else Application.Exit();}}
  void Pulse(object sender,EventArgs args){
  if(!skin.lit){skin.lit=true;Refresh();return;}
- blink.Stop();skin.pressed=null;Close(ToolStripDropDownCloseReason.ItemClicked);}
+ blink.Stop();Close(ToolStripDropDownCloseReason.ItemClicked);}
 
  public Popup(int lang){blink.Tick+=Pulse;
  var t=labels[lang];ShowImageMargin=false;ShowCheckMargin=false;Renderer=skin;
@@ -171,7 +213,7 @@ class MagicKeyboardTransfer {
  catch(Exception){MessageBox.Show(new[]{"无法保存更新设置。","Could not save update settings.","更新設定を保存できません。","업데이트 설정을 저장할 수 없습니다.","無法儲存更新設定。"}[lang],Title);}};
  var start=new ToolStripMenuItem(t[0]){Checked=EnabledState()};
  Items.AddRange(new ToolStripItem[]{new ToolStripMenuItem(Title){Enabled=false},new ToolStripSeparator(),start,effects,updates,new ToolStripSeparator(),new ToolStripMenuItem(t[1],null,delegate{})});
- Opening+=delegate{anchor=Cursor.Position;
+ Opening+=delegate{if(fade!=null&&!fade.IsDisposed)fade.Finish();anchor=Cursor.Position;
  uint x,y;if(GetDpiForMonitor(MonitorFromPoint(anchor,2),0,out x,out y)!=0)x=96;
  bool dark=Convert.ToInt32(Microsoft.Win32.Registry.GetValue(@"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize","AppsUseLightTheme",1))==0;
  Fit(x/96f,dark);start.Checked=EnabledState();PerformLayout();Size=GetPreferredSize(Size.Empty);skin.Frost(new Rectangle(Place(Screen.FromPoint(anchor).WorkingArea,anchor,Size,skin.D(6)),Size),dark);}; Closed+=delegate{if(skin.glass!=null){skin.glass.Dispose();skin.glass=null;}};
@@ -455,6 +497,8 @@ class Profiles {
  if(Select(list[j]))Remember(j);}catch(COMException){}}
 
 }
+
+
 
 
 
