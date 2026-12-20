@@ -4,6 +4,7 @@ using System.Windows.Forms;
 using System.Runtime.InteropServices;
 using System.Diagnostics;
 using System.Threading;
+[assembly:System.Reflection.AssemblyFileVersion("1.0.1.0")]
 [assembly:System.Reflection.AssemblyTitle("Magic Keyboard Transfer")]
 [assembly:System.Reflection.AssemblyProduct("Magic Keyboard Transfer")]
 class MagicKeyboardTransfer {
@@ -95,13 +96,27 @@ class MagicKeyboardTransfer {
  if(skin==null||skin.scale<=0||Width<skin.D(16)||Height<skin.D(16))return;
  using(var path=skin.Round(0,0,Width,Height,skin.D(16)))Region=new Region(path);}
  protected override void OnSizeChanged(EventArgs e){base.OnSizeChanged(e);ClipCorners();}
- protected override void OnOpened(EventArgs e){ClipCorners();base.OnOpened(e);}
+ [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr h,IntPtr after,int x,int y,int w,int height,uint flags);
+ Point anchor;
+ public static Point Place(Rectangle area,Point pt,Size size,int gap){
+ int x=pt.X-size.Width;
+ int y=pt.Y-size.Height-gap;
+ if(y<area.Top+gap)y=pt.Y+gap;
+ return new Point(Math.Max(area.Left+gap,Math.Min(x,area.Right-size.Width-gap)),
+ Math.Max(area.Top+gap,Math.Min(y,area.Bottom-size.Height-gap)));}
+ void RaiseMenu(){
+ if(IsDisposed||!Visible||!IsHandleCreated)return;
+ var pos=Place(Screen.FromPoint(anchor).WorkingArea,anchor,Size,skin.D(6));
+ SetWindowPos(Handle,new IntPtr(-1),pos.X,pos.Y,0,0,0x11);}
+ protected override void OnOpened(EventArgs e){
+ ClipCorners();base.OnOpened(e);RaiseMenu();
+ if(Visible)BeginInvoke((MethodInvoker)RaiseMenu);}
  public Popup(int lang){
  var t=labels[lang];ShowImageMargin=false;ShowCheckMargin=false;Renderer=skin;
  var start=new ToolStripMenuItem(t[0]){Checked=EnabledState()};
  Items.AddRange(new ToolStripItem[]{new ToolStripMenuItem(Title){Enabled=false},new ToolStripSeparator(),start,new ToolStripSeparator(),new ToolStripMenuItem(t[1],null,delegate{Application.Exit();})});
- Opening+=delegate{
- uint x,y;if(GetDpiForMonitor(MonitorFromPoint(Cursor.Position,2),0,out x,out y)!=0)x=96;
+ Opening+=delegate{anchor=Cursor.Position;
+ uint x,y;if(GetDpiForMonitor(MonitorFromPoint(anchor,2),0,out x,out y)!=0)x=96;
  bool dark=Convert.ToInt32(Microsoft.Win32.Registry.GetValue(@"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize","AppsUseLightTheme",1))==0;
  Fit(x/96f,dark);start.Checked=EnabledState();};
  start.Click+=delegate{try{Toggle();start.Checked=EnabledState();}catch(Exception){MessageBox.Show(t[2],Title);}};
@@ -210,4 +225,5 @@ class Profiles {
  if(Select(list[j]))Remember(j);}catch(COMException){}}
 
 }
+
 
