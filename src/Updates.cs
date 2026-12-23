@@ -69,51 +69,135 @@ class Updates {
  if(!Valid(f,a))throw new InvalidDataException();}}
  const string Title="Magic Keyboard Transfer";
  static readonly string[][] Messages={
-     new[]{"已是最新版","发现新版本 {0}，现在下载、安装并重启软件吗？","更新检查或下载失败，请稍后重试。","正在检查或下载更新。"},
-     new[]{"You’re up to date","Version {0} is available. Download, install and restart now?","Update check or download failed. Try again later.","An update check or download is in progress."},
-     new[]{"最新バージョンです","{0} をインストールして再起動しますか？","更新に失敗しました。後で再試行してください。","更新を確認中です。"},
-     new[]{"최신 버전입니다","{0} 버전을 설치하고 다시 시작할까요?","업데이트에 실패했습니다. 나중에 다시 시도하세요.","업데이트 확인 중입니다."},
-     new[]{"已是最新版本","發現新版本 {0}，立即下載、安裝並重新啟動軟體嗎？","更新檢查或下載失敗，請稍後重試。","正在檢查或下載更新。"}
+     new[]{"已是最新版","发现新版本 {0}，现在下载、安装并重启软件吗？","更新检查或下载失败，请稍后重试。"},
+     new[]{"You’re up to date","Version {0} is available. Download, install and restart now?","Update check or download failed. Try again later."},
+     new[]{"最新バージョンです","{0} をインストールして再起動しますか？","更新に失敗しました。後で再試行してください。"},
+     new[]{"최신 버전입니다","{0} 버전을 설치하고 다시 시작할까요?","업데이트에 실패했습니다. 나중에 다시 시도하세요."},
+     new[]{"已是最新版本","發現新版本 {0}，立即下載、安裝並重新啟動軟體嗎？","更新檢查或下載失敗，請稍後重試。"}
  };
- public static void Manual(int lang){
-     if (System.Threading.Interlocked.Exchange(ref busy,1)!=0){
-         AppDialog.Show(Messages[lang][3],Title);
+ static UpdateWindow window;
+ static readonly string[] Checking={"正在检查更新","Checking for updates","更新を確認中","업데이트 확인 중","正在檢查更新"};
+ static readonly string[] Downloading={"正在下载并校验更新","Downloading and verifying update","更新をダウンロードして確認中","업데이트 다운로드 및 확인 중","正在下載並驗證更新"};
+ static readonly string[] Installing={"正在启动安装程序","Starting installer","インストーラーを起動中","설치 프로그램 시작 중","正在啟動安裝程式"};
+ public static void Manual(int lang) {
+     if(window!=null && !window.IsDisposed){
+         window.Activate();
+         window.BringToFront();
          return;
      }
-     System.Threading.ThreadPool.QueueUserWorkItem(delegate {
-         try { Run(lang); }
-         catch(Exception ex) {
-             Status(ex.GetType().Name);
-             AppDialog.Show(Messages[lang][2],Title,MessageBoxButtons.OK,MessageBoxIcon.Warning);
+     window=new UpdateWindow(lang);
+     window.Show();
+     window.CheckNow();
+ }
+
+ sealed class UpdateWindow:Form {
+     readonly int lang;
+     readonly Label message=new Label();
+     readonly Button primary=new Button();
+     readonly Button cancel=new Button();
+     readonly Timer animation=new Timer{Interval=320};
+     string action;
+     int step;
+     Asset pending;
+     string tag;
+     public UpdateWindow(int language){
+         lang=language;
+         Text=Title;
+         StartPosition=FormStartPosition.CenterScreen;
+         FormBorderStyle=FormBorderStyle.FixedDialog;
+         MinimizeBox=MaximizeBox=false;
+         AutoScaleMode=AutoScaleMode.None;
+         float scale;
+         using(var g=CreateGraphics())scale=g.DpiX/96f;
+         Func<int,int> px=n=>(int)Math.Round(n*scale);
+         Font=new Font(SystemFonts.MessageBoxFont.FontFamily,14*scale,GraphicsUnit.Pixel);
+         ClientSize=new Size(px(410),px(150));
+         message.Bounds=new Rectangle(px(22),px(12),px(366),px(72));
+         message.TextAlign=ContentAlignment.MiddleLeft;
+         primary.Name="primary";primary.Bounds=new Rectangle(px(296),px(96),px(92),px(33));
+         cancel.Bounds=new Rectangle(px(194),px(96),px(92),px(33));
+         Controls.AddRange(new Control[]{message,primary,cancel});
+         cancel.Click+=delegate{Close();};
+         primary.Click+=delegate{if(pending==null)Close();else Install();};
+         animation.Tick+=delegate{message.Text=action+new string('.',1+(step++%3));};
+         FormClosed+=delegate{animation.Dispose();};
+         AppDialog.Apply(this,AppDialog.Dark());
+     }
+     void Progress(string text){
+         action=text;
+         message.Text=text+"…";
+         primary.Visible=cancel.Visible=false;
+         AcceptButton=CancelButton=null;
+         animation.Start();
+     }
+     void Result(string text,Asset asset=null){
+         if(IsDisposed)return;
+         animation.Stop();
+         pending=asset;
+         message.Text=text;
+         primary.Text=AppDialog.Buttons[lang][asset==null?0:1];
+         cancel.Text=AppDialog.Buttons[lang][2];
+         primary.Visible=true;
+         cancel.Visible=asset!=null;
+         AcceptButton=CancelButton=asset==null?primary:cancel;
+         ActiveControl=asset==null?primary:cancel;
+     }
+     async System.Threading.Tasks.Task<bool> Acquire(){
+         while(!IsDisposed){
+             if(System.Threading.Interlocked.CompareExchange(ref busy,1,0)==0)return true;
+             await System.Threading.Tasks.Task.Delay(200);
          }
-         finally { System.Threading.Interlocked.Exchange(ref busy,0); }
-     });
- }
- static void Run(int lang = -1){
- bool manual=lang>=0;
- string app=System.Windows.Forms.Application.ExecutablePath;
- var current=new Version(FileVersionInfo.GetVersionInfo(app).FileVersion);
- var release=Latest();Asset asset=Choose(release,current);
- if (manual) {
-     Version latest;
-     if(release.draft || release.prerelease || !Version.TryParse(release.tag_name.TrimStart('v'),out latest))
-         throw new InvalidDataException();
-     if(latest<=current){
-         AppDialog.Show(Messages[lang][0]+" · v"+current.ToString(3),Title,MessageBoxButtons.OK,MessageBoxIcon.Information);
-         return;
+         return false;
      }
-     if(asset==null)throw new InvalidDataException();
-     if(AppDialog.Show(string.Format(Messages[lang][1],release.tag_name),Title,
-         MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return;
+     public async void CheckNow(){
+         Progress(Checking[lang]);
+         if(!await Acquire())return;
+         try{
+             var release=await System.Threading.Tasks.Task.Run(()=>Latest());
+             if(IsDisposed)return;
+             Version latest;
+             if(release.draft||release.prerelease||!Version.TryParse(release.tag_name.TrimStart('v'),out latest))
+                 throw new InvalidDataException();
+             var current=new Version(FileVersionInfo.GetVersionInfo(Application.ExecutablePath).FileVersion);
+             if(latest<=current){
+                 Result(Messages[lang][0]+" · v"+current.ToString(3));
+                 return;
+             }
+             var asset=Choose(release,current);
+             if(asset==null)throw new InvalidDataException();
+             tag=release.tag_name;
+             Result(string.Format(Messages[lang][1],tag),asset);
+         }catch(Exception ex){Status(ex.GetType().Name);Result(Messages[lang][2]);}
+         finally{System.Threading.Interlocked.Exchange(ref busy,0);}
+     }
+     async void Install(){
+         var asset=pending;
+         pending=null;
+         Progress(Downloading[lang]);
+         if(!await Acquire())return;
+         try{
+             await System.Threading.Tasks.Task.Run(()=>InstallAsset(asset,tag,true));
+             if(!IsDisposed)Result(Installing[lang]);
+         }catch(Exception ex){Status(ex.GetType().Name);Result(Messages[lang][2]);}
+         finally{System.Threading.Interlocked.Exchange(ref busy,0);}
+     }
  }
- if(asset==null){Status("No eligible update: "+release.tag_name);return;}
+ static void Run(){
+     var release=Latest();
+     var current=new Version(FileVersionInfo.GetVersionInfo(Application.ExecutablePath).FileVersion);
+     var asset=Choose(release,current);
+     if(asset==null){Status("No eligible update: "+release.tag_name);return;}
+     InstallAsset(asset,release.tag_name,false);
+ }
+ static void InstallAsset(Asset asset,string tag,bool manual){
+
  string dir=Path.Combine(Path.GetTempPath(),"MKT-"+Guid.NewGuid().ToString("N"));Directory.CreateDirectory(dir);
  var path=Path.Combine(dir,asset.name);var runner=Path.Combine(dir,"Update.exe");
  bool handed=false;
  try{Download(asset,path,manual);if(!manual&&!Enabled())return;
  using(var src=typeof(Updates).Assembly.GetManifestResourceStream("Update.exe"))using(var dst=File.Open(runner,FileMode.CreateNew))src.CopyTo(dst);
  if(!manual&&!Enabled())return;
- Status("Installing "+release.tag_name);
+ Status("Installing "+tag);
  var info=new ProcessStartInfo(runner,Process.GetCurrentProcess().Id+" "+asset.name+" "+asset.digest+" "+asset.size+(manual?" manual":"")){UseShellExecute=false,WorkingDirectory=dir};
  using(var p=Process.Start(info))handed=p!=null;
  }finally{if(!handed){File.Delete(path);File.Delete(runner);}}}
@@ -126,7 +210,7 @@ internal static class AppDialog {
     static extern int DwmSetWindowAttribute(IntPtr window, int key, ref int value, int length);
 
     internal static int Language = 1;
-    static readonly string[][] Buttons = {
+    internal static readonly string[][] Buttons = {
         new[]{"确定","是","否"}, new[]{"OK","Yes","No"}, new[]{"OK","はい","いいえ"},
         new[]{"확인","예","아니요"}, new[]{"確定","是","否"}
     };
@@ -146,7 +230,7 @@ internal static class AppDialog {
         foreach (Control item in form.Controls) {
             Button button = item as Button;
             if (button == null) continue;
-            bool primary = button.DialogResult==DialogResult.Yes || button.DialogResult==DialogResult.OK;
+            bool primary = button.Name=="primary" || button.DialogResult==DialogResult.Yes || button.DialogResult==DialogResult.OK;
             button.FlatStyle = FlatStyle.Flat;
             button.BackColor = primary ? Color.FromArgb(0,100,184) : dark ? Color.FromArgb(57,57,60) : Color.White;
             button.ForeColor = primary ? Color.White : form.ForeColor;
@@ -201,3 +285,4 @@ internal static class AppDialog {
         }
     }
 }
+
