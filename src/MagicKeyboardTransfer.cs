@@ -353,7 +353,14 @@ class MagicKeyboardTransfer {
  }
 
  static bool ClipboardShortcut(int key, bool up) {
-     int bit = key == 'C' ? 32 : key == 'V' ? 64 : 128;
+     int bit;
+     switch (key) {
+         case 'A': bit = 256; break;
+         case 'C': bit = 32; break;
+         case 'V': bit = 64; break;
+         case 'X': bit = 128; break;
+         default: return false;
+     }
      if ((activeKeys & bit) != 0) {
          if (up) {
              activeKeys &= ~bit;
@@ -381,7 +388,7 @@ class MagicKeyboardTransfer {
  }
 
  static bool Shortcut(int k,bool up){
- if(k=='C'||k=='V'||k=='X')return ClipboardShortcut(k,up);
+ if(ClipboardShortcut(k,up))return true;
  if(k==37||k==39)return DesktopKey(k,up);
  int bit=k==38?1:k==77?2:k==81?4:0;
  if(bit==0)return false;
