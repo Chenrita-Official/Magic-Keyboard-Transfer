@@ -4,7 +4,7 @@ using System.Windows.Forms;
 using System.Runtime.InteropServices;
 using System.Diagnostics;
 using System.Threading;
-[assembly:System.Reflection.AssemblyFileVersion("1.1.0.0")]
+[assembly:System.Reflection.AssemblyFileVersion("1.2.0.0")]
 [assembly:System.Reflection.AssemblyTitle("Magic Keyboard Transfer")]
 [assembly:System.Reflection.AssemblyProduct("Magic Keyboard Transfer")]
 class MagicKeyboardTransfer {
@@ -205,19 +205,23 @@ class MagicKeyboardTransfer {
  var effects=new ToolStripMenuItem(new[]{"动态托盘图标","Dynamic tray icon","トレイアイコンの変化","동적 트레이 아이콘","動態系統匣圖示"}[lang]){Checked=dynamicIcon};
  effects.Click+=delegate{if(!Accept(effects))return;
  try{Microsoft.Win32.Registry.SetValue(PrefPath,"DynamicIcon",dynamicIcon?0:1,Microsoft.Win32.RegistryValueKind.DWord);}
- catch(Exception){MessageBox.Show(new[]{"无法保存图标设置。","Could not save icon settings.","アイコン設定を保存できません。","아이콘 설정을 저장할 수 없습니다.","無法儲存圖示設定。"}[lang],Title);return;}
+ catch(Exception){AppDialog.Show(new[]{"无法保存图标设置。","Could not save icon settings.","アイコン設定を保存できません。","아이콘 설정을 저장할 수 없습니다.","無法儲存圖示設定。"}[lang],Title);return;}
  dynamicIcon=!dynamicIcon;effects.Checked=dynamicIcon;RefreshIcon();};
  var updates=new ToolStripMenuItem(new[]{"自动更新","Automatic updates","自動更新","자동 업데이트","自動更新"}[lang]){Checked=Updates.Enabled()};
  updates.Click+=delegate{if(!Accept(updates))return;
  try{Updates.Set(!updates.Checked);updates.Checked=Updates.Enabled();}
- catch(Exception){MessageBox.Show(new[]{"无法保存更新设置。","Could not save update settings.","更新設定を保存できません。","업데이트 설정을 저장할 수 없습니다.","無法儲存更新設定。"}[lang],Title);}};
+ catch(Exception){AppDialog.Show(new[]{"无法保存更新设置。","Could not save update settings.","更新設定を保存できません。","업데이트 설정을 저장할 수 없습니다.","無法儲存更新設定。"}[lang],Title);}};
+ var checkNow = new ToolStripMenuItem(new[]{"检查更新…","Check for updates…","アップデートを確認…","업데이트 확인…","檢查更新…"}[lang]);
+ checkNow.Click += delegate {
+     if (Accept(checkNow)) Updates.Manual(lang);
+ };
  var start=new ToolStripMenuItem(t[0]){Checked=EnabledState()};
- Items.AddRange(new ToolStripItem[]{new ToolStripMenuItem(Title){Enabled=false},new ToolStripSeparator(),start,effects,updates,new ToolStripSeparator(),new ToolStripMenuItem(t[1],null,delegate{})});
+ Items.AddRange(new ToolStripItem[]{new ToolStripMenuItem(Title){Enabled=false},new ToolStripSeparator(),start,effects,updates,checkNow,new ToolStripSeparator(),new ToolStripMenuItem(t[1],null,delegate{})});
  Opening+=delegate{if(fade!=null&&!fade.IsDisposed)fade.Finish();anchor=Cursor.Position;
  uint x,y;if(GetDpiForMonitor(MonitorFromPoint(anchor,2),0,out x,out y)!=0)x=96;
  bool dark=Convert.ToInt32(Microsoft.Win32.Registry.GetValue(@"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize","AppsUseLightTheme",1))==0;
  Fit(x/96f,dark);start.Checked=EnabledState();PerformLayout();Size=GetPreferredSize(Size.Empty);skin.Frost(new Rectangle(Place(Screen.FromPoint(anchor).WorkingArea,anchor,Size,skin.D(6)),Size),dark);}; Closed+=delegate{if(skin.glass!=null){skin.glass.Dispose();skin.glass=null;}};
- start.Click+=delegate{if(!Accept(start))return;try{Toggle();start.Checked=EnabledState();}catch(Exception){MessageBox.Show(t[2],Title);}};
+ start.Click+=delegate{if(!Accept(start))return;try{Toggle();start.Checked=EnabledState();}catch(Exception){AppDialog.Show(t[2],Title);}};
  }}
  [DllImport("imm32.dll")]static extern IntPtr ImmGetDefaultIMEWnd(IntPtr h);
  [DllImport("user32.dll")]static extern bool GetGUIThreadInfo(uint id,ref GUI info);
@@ -325,7 +329,59 @@ class MagicKeyboardTransfer {
  activeKeys|=bit;QueueIcon();
  Key(91,false);Tap((byte)k);Key(91,true);
  return true;}
+ [StructLayout(LayoutKind.Sequential)]
+ struct KeyboardInput {
+     public uint type;
+     public KeyPayload payload;
+ }
+ [StructLayout(LayoutKind.Sequential)]
+ struct KeyPayload {
+     public ushort key, scan;
+     public uint flags, time;
+     public UIntPtr extra;
+     // INPUT reserves room for the larger MOUSEINPUT union member.
+     public uint padding1, padding2;
+ }
+ [DllImport("user32.dll", SetLastError=true)]
+ static extern uint SendInput(uint count, KeyboardInput[] inputs, int size);
+
+ static KeyboardInput Stroke(Keys key, bool release) {
+     return new KeyboardInput {
+         type = 1, payload = new KeyPayload { key = (ushort)key,
+         flags = (release ? 2u : 0u) | (key == Keys.RMenu ? 1u : 0u) }
+     };
+ }
+
+ static bool ClipboardShortcut(int key, bool up) {
+     int bit = key == 'C' ? 32 : key == 'V' ? 64 : 128;
+     if ((activeKeys & bit) != 0) {
+         if (up) {
+             activeKeys &= ~bit;
+             QueueIcon();
+         }
+         return true;
+     }
+     if (up || Down(17) || Down(16) || Down(91) || Down(92)) return false;
+     bool left = Down(164), right = Down(165);
+     if (left == right) return false;
+     Keys alt = left ? Keys.LMenu : Keys.RMenu;
+     Keys letter = (Keys)key;
+     // Mask the standalone Alt press before releasing it and after restoring it.
+     Keys mask = (Keys)0xE8;
+     var sequence = new[] {
+         Stroke(mask,false), Stroke(mask,true), Stroke(alt,true),
+         Stroke(Keys.LControlKey,false), Stroke(letter,false), Stroke(letter,true),
+         Stroke(Keys.LControlKey,true), Stroke(alt,false), Stroke(mask,false), Stroke(mask,true)
+     };
+     int size = Marshal.SizeOf(typeof(KeyboardInput));
+     if (SendInput((uint)sequence.Length,sequence,size) == 0) return false;
+     activeKeys |= bit;
+     QueueIcon();
+     return true;
+ }
+
  static bool Shortcut(int k,bool up){
+ if(k=='C'||k=='V'||k=='X')return ClipboardShortcut(k,up);
  if(k==37||k==39)return DesktopKey(k,up);
  int bit=k==38?1:k==77?2:k==81?4:0;
  if(bit==0)return false;
@@ -407,17 +463,17 @@ class MagicKeyboardTransfer {
  int y=0;
  foreach(var item in list){
  panel.Controls.Add(new Label{Text=item.name,AutoEllipsis=true,TextAlign=ContentAlignment.MiddleLeft,Bounds=new Rectangle(d(4),d(y),d(250),d(38))});
- var button=new Button{Text=L[2],Bounds=new Rectangle(d(260),d(y),d(144),d(38))};panel.Controls.Add(button);y+=48;
+ var button=new Button{Text=L[2],Bounds=new Rectangle(d(260),d(y),d(144),d(38))};if(AppDialog.Dark()){button.FlatStyle=FlatStyle.Flat;button.BackColor=Color.FromArgb(57,57,60);button.ForeColor=Color.WhiteSmoke;}panel.Controls.Add(button);y+=48;
  button.Click+=delegate{
- if(MessageBox.Show(form,L[5]+"\n\n"+item.name,Title,MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return;
+ if(AppDialog.Show(form,L[5]+"\n\n"+item.name,Title,MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return;
  button.Enabled=false;ThreadPool.QueueUserWorkItem(delegate{
  bool ok=false;try{ok=Launch(item);}catch(Exception){}
  try{dispatch.BeginInvoke((MethodInvoker)delegate{if(form.IsDisposed)return;if(ok){button.Text=L[7];return;}button.Enabled=true;
- MessageBox.Show(form,L[6],Title);try{Process.Start("ms-settings:appsfeatures");}catch(Exception){} });}catch(InvalidOperationException){} });};}
+ AppDialog.Show(form,L[6],Title);try{Process.Start("ms-settings:appsfeatures");}catch(Exception){} });}catch(InvalidOperationException){} });};}
  int bottom=56+rows*48;
  form.Controls.Add(new Label{Text=L[4],Bounds=new Rectangle(d(20),d(bottom),d(424),d(32))});
  var later=new Button{Text=L[3],Bounds=new Rectangle(d(300),d(bottom+38),d(144),d(38))};form.Controls.Add(later);later.Click+=delegate{form.Close();};form.CancelButton=later;
- form.FormClosed+=delegate{Schedule(true);};form.Show();}
+ form.FormClosed+=delegate{Schedule(true);};AppDialog.Apply(form,AppDialog.Dark());form.Show();}
  }
 
  static Hook callback=Filter;
@@ -454,7 +510,7 @@ class MagicKeyboardTransfer {
  hook=SetWindowsHookEx(13,callback,GetModuleHandle(null),0);if(hook==IntPtr.Zero)return 3;
  using(var icon=new NotifyIcon()){
  icon.Icon=System.Drawing.Icon.ExtractAssociatedIcon(Application.ExecutablePath);icon.Text="Magic Keyboard Transfer";
- icon.ContextMenuStrip=new Popup(Locale());
+ AppDialog.Language=Locale();icon.ContextMenuStrip=new Popup(AppDialog.Language);
   dispatch=new Control();IntPtr handle=dispatch.Handle;
  images[0]=icon.Icon;for(int j=1;j<4;j++)images[j]=MakeIcon(images[0],j);
  tray=icon;RefreshIcon();icon.Visible=true;Reminder.Start();Updates.Start();Application.Run();tray=null;icon.Visible=false;
@@ -497,6 +553,10 @@ class Profiles {
  if(Select(list[j]))Remember(j);}catch(COMException){}}
 
 }
+
+
+
+
 
 
 
