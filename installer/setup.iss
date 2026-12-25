@@ -2,15 +2,15 @@
 [Setup]
 AppId=MagicKeyboardTransfer.90BF7204
 AppName={#Name}
-AppVersion=1.2.0
-VersionInfoVersion=1.2.0.0
+AppVersion=1.3.0
+VersionInfoVersion=1.3.0.0
 DefaultDirName={localappdata}\Programs\{#Name}
 PrivilegesRequired=lowest
 DisableProgramGroupPage=yes
 AllowNoIcons=yes
 DefaultGroupName={#Name}
 OutputDir=..\dist
-OutputBaseFilename=MagicKeyboardTransfer-1.2.0-Setup
+OutputBaseFilename=MagicKeyboardTransfer-1.3.0-Setup
 SetupIconFile=..\assets\keyboard.ico
 UninstallDisplayIcon={app}\{#Name}.exe
 WizardStyle=modern
@@ -30,6 +30,7 @@ ko.Auto=로그인 시 자동 실행
 Name: startup; Description: "{cm:Auto}"
 [Files]
 Source: "..\dist\{#Name}.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\dist\{#Name}.exe.sig"; DestDir: "{app}"; Flags: ignoreversion
 [Icons]
 Name: "{group}\{#Name}"; Filename: "{app}\{#Name}.exe"
 [Registry]
@@ -49,8 +50,21 @@ if RegQueryStringValue(HKCU,'Software\Microsoft\Windows\CurrentVersion\Run','{#N
 if CompareText(v,ExpandConstant('"{app}\{#Name}.exe"'))=0 then
 RegDeleteValue(HKCU,'Software\Microsoft\Windows\CurrentVersion\Run','{#Name}');
 end;
-procedure CurStepChanged(S: TSetupStep);
+function NextButtonClick(CurPageID: Integer): Boolean;
 begin
+  Result := True;
+  if CurPageID = wpSelectDir then
+    if CompareText(ExtractFileName(RemoveBackslashUnlessRoot(WizardDirValue)), '{#Name}') <> 0 then
+      WizardForm.DirEdit.Text := AddBackslash(WizardDirValue) + '{#Name}';
+end;
+
+procedure CurStepChanged(S: TSetupStep);
+var Code: Integer;
+begin
+if S=ssPostInstall then begin
+  if not Exec(ExpandConstant('{app}\{#Name}.exe'), '--secure-install', '', SW_HIDE, ewWaitUntilTerminated, Code) or (Code <> 0) then
+    Log('Security check failed. Verify program integrity and dedicated directory permissions.');
+end;
 if S=ssPostInstall then if not WizardIsTaskSelected('startup') then ClearStartup;
 end;
 procedure CurUninstallStepChanged(S: TUninstallStep);
@@ -63,6 +77,7 @@ Exec(ExpandConstant('{app}\{#Name}.exe'),'stop','',SW_HIDE,ewWaitUntilTerminated
 Sleep(600);
 end;
 end;
+
 
 
 

@@ -4,7 +4,7 @@ using System.Windows.Forms;
 using System.Runtime.InteropServices;
 using System.Diagnostics;
 using System.Threading;
-[assembly:System.Reflection.AssemblyFileVersion("1.2.0.0")]
+[assembly:System.Reflection.AssemblyFileVersion("1.3.0.0")]
 [assembly:System.Reflection.AssemblyTitle("Magic Keyboard Transfer")]
 [assembly:System.Reflection.AssemblyProduct("Magic Keyboard Transfer")]
 class MagicKeyboardTransfer {
@@ -108,6 +108,102 @@ class MagicKeyboardTransfer {
  var state=g.Save();g.SmoothingMode=System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
  using(var p=new Pen(hc?ink:accent,2*scale))g.DrawLines(p,new[]{new Point(D(14),i.Height/2),new Point(D(18),i.Height/2+D(4)),new Point(D(26),i.Height/2-D(5))});g.Restore(state);}
  }}
+ static class SpeakerRepair {
+     const string DeviceId = @"ACPI\CSC3556\1";
+     const string MediaClass = "{4d36e96c-e325-11ce-bfc1-08002be10318}";
+     static bool running;
+
+     [DllImport("cfgmgr32.dll", CharSet=CharSet.Unicode)]
+     static extern uint CM_Locate_DevNodeW(out uint node, string id, uint flags);
+     [DllImport("cfgmgr32.dll")]
+     static extern uint CM_Get_DevNode_Status(out uint status, out uint problem, uint node, uint flags);
+
+     internal static bool SameModel(string maker, string product) {
+         return String.Equals(maker, "ASUSTeK COMPUTER INC.", StringComparison.OrdinalIgnoreCase)
+             && String.Equals(product, "ROG Zephyrus G14 GA403WW_GA403WW", StringComparison.OrdinalIgnoreCase);
+     }
+
+     internal static bool Supported() {
+         try {
+             using (var bios = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(
+                 @"HARDWARE\DESCRIPTION\System\BIOS")) {
+                 if (bios == null || !SameModel(bios.GetValue("SystemManufacturer") as string,
+                                               bios.GetValue("SystemProductName") as string)) return false;
+             }
+             uint node;
+             return Find(out node);
+         } catch (System.Security.SecurityException) { return false; }
+           catch (UnauthorizedAccessException) { return false; }
+           catch (System.IO.IOException) { return false; }
+     }
+
+     internal static bool Find(out uint node) {
+         node = 0;
+         using (var key = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(
+             @"SYSTEM\CurrentControlSet\Enum\" + DeviceId)) {
+             if (key == null ||
+                 !String.Equals(key.GetValue("Service") as string,"csaudio",StringComparison.OrdinalIgnoreCase) ||
+                 !String.Equals(key.GetValue("ClassGUID") as string,MediaClass,StringComparison.OrdinalIgnoreCase))
+                 return false;
+         }
+         return CM_Locate_DevNodeW(out node, DeviceId, 0) == 0;
+     }
+
+     internal static bool Ready() {
+         uint node, status, problem;
+         return Find(out node) && CM_Get_DevNode_Status(out status,out problem,node,0)==0
+             && (status & 8)!=0 && problem==0;
+     }
+
+     internal static ProcessStartInfo Command() {
+         string system = Environment.SystemDirectory;
+         if (Environment.Is64BitOperatingSystem && !Environment.Is64BitProcess)
+             system = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows),"Sysnative");
+         return new ProcessStartInfo(System.IO.Path.Combine(system,"pnputil.exe"),
+             "/restart-device \"" + DeviceId + "\"") {
+             UseShellExecute=true, Verb="runas", WindowStyle=ProcessWindowStyle.Hidden,
+             WorkingDirectory=Environment.SystemDirectory
+         };
+     }
+
+     internal static async void Restart(int lang) {
+         if (running) return;
+         running=true;
+         string result=null;
+         try {
+             await System.Threading.Tasks.Task.Delay(350);
+             if (!Supported()) {
+                 result=new[]{"未找到对应的 Cirrus 功放。","Cirrus amplifier not found.","Cirrus アンプが見つかりません。","Cirrus 앰프를 찾지 못했습니다.","找不到對應的 Cirrus 功放。"}[lang];
+             } else {
+                 int code=await System.Threading.Tasks.Task.Run(delegate {
+                     using (var proc=Process.Start(Command())) {
+                         proc.WaitForExit();
+                         return proc.ExitCode;
+                     }
+                 });
+                 if (code==3010) {
+                     result=new[]{"Windows 提示需要重启电脑才能完成。","Windows requires a restart.","PC の再起動が必要です。","PC를 다시 시작해야 합니다.","Windows 提示需要重新啟動電腦。"}[lang];
+                 } else if (code!=0) {
+                     throw new System.ComponentModel.Win32Exception(code);
+                 } else {
+                     for(int i=0;i<20;i++){
+                         await System.Threading.Tasks.Task.Delay(300);
+                         if(Ready())break;
+                     }
+                     result=Ready()
+                         ? new[]{"Cirrus 功放已重启，设备状态正常。","Cirrus amplifier restarted and ready.","Cirrus アンプを再起動しました。","Cirrus 앰프가 다시 시작되었습니다.","Cirrus 功放已重新啟動，裝置狀態正常。"}[lang]
+                         : new[]{"重启命令已完成，功放尚未就绪。","Restart completed, but amplifier is not ready.","アンプはまだ準備中です。","앰프가 아직 준비되지 않았습니다.","重新啟動命令已完成，功放尚未就緒。"}[lang];
+                 }
+             }
+         } catch (Exception error) {
+             var winError=error as System.ComponentModel.Win32Exception;
+             if(winError!=null && winError.NativeErrorCode==1223)return;
+             result=new[]{"功放重启失败","Amplifier restart failed","アンプの再起動に失敗","앰프 재시작 실패","功放重新啟動失敗"}[lang]+"\n"+error.Message;
+         } finally { running=false; }
+         if(result!=null) AppDialog.Show(result,Title);
+     }
+ }
+
  class Popup:ContextMenuStrip {
  Skin skin=new Skin();Font normal,bold;
  public void Fit(float scale,bool dark){
@@ -215,8 +311,18 @@ class MagicKeyboardTransfer {
  checkNow.Click += delegate {
      if (Accept(checkNow)) Updates.Manual(lang);
  };
+ var repair=new ToolStripMenuItem(new[]{"重启 Cirrus 功放","Restart Cirrus amp","Cirrus アンプを再起動","Cirrus 앰프 재시작","重新啟動 Cirrus 功放"}[lang]);
+ repair.Click+=delegate { if(Accept(repair))SpeakerRepair.Restart(lang); };
  var start=new ToolStripMenuItem(t[0]){Checked=EnabledState()};
- Items.AddRange(new ToolStripItem[]{new ToolStripMenuItem(Title){Enabled=false},new ToolStripSeparator(),start,effects,updates,checkNow,new ToolStripSeparator(),new ToolStripMenuItem(t[1],null,delegate{})});
+ Items.AddRange(new ToolStripItem[]{new ToolStripMenuItem(Title){Enabled=false},new ToolStripSeparator(),start,effects,updates,checkNow});
+ if (SpeakerRepair.Supported()) {
+     Items.Add(new ToolStripSeparator());
+     Items.Add(repair);
+ } else {
+     repair.Dispose();
+ }
+ Items.Add(new ToolStripSeparator());
+ Items.Add(new ToolStripMenuItem(t[1],null,delegate{}));
  Opening+=delegate{if(fade!=null&&!fade.IsDisposed)fade.Finish();anchor=Cursor.Position;
  uint x,y;if(GetDpiForMonitor(MonitorFromPoint(anchor,2),0,out x,out y)!=0)x=96;
  bool dark=Convert.ToInt32(Microsoft.Win32.Registry.GetValue(@"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize","AppsUseLightTheme",1))==0;
@@ -508,6 +614,18 @@ class MagicKeyboardTransfer {
  }
  return CallNextHookEx(hook,n,w,l);}
  [STAThread] static int Main(string[] args){
+ try {
+     Integrity.VerifyFile(Application.ExecutablePath);
+     if (args.Length == 1 && args[0] == "--secure-install") {
+         Integrity.ProtectInstallation(Application.StartupPath);
+         return 0;
+     }
+     if (args.Length == 1 && args[0] == "--verify") return 0;
+ } catch (Exception) {
+     if (args.Length == 0)
+         MessageBox.Show("文件完整性验证失败，请从官方发布页重新安装。\nIntegrity verification failed. Please reinstall from the official release.", Title);
+     return 9;
+ }
  bool fresh;using(var stop=new EventWaitHandle(false,EventResetMode.AutoReset,"Local\\ChenMacInputStop",out fresh)){
  if(args.Length>0&&args[0]=="stop"){stop.Set();return 0;}
  if(!fresh)return 2;
@@ -560,6 +678,9 @@ class Profiles {
  if(Select(list[j]))Remember(j);}catch(COMException){}}
 
 }
+
+
+
 
 
 

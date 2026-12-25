@@ -11,7 +11,7 @@ using Microsoft.Win32;
 class Updates {
  const string Repo="Chenrita-Official/Magic-Keyboard-Transfer";
  const string Pref=@"HKEY_CURRENT_USER\Software\Magic Keyboard Transfer";
- public class Asset {public string name,digest,browser_download_url;public long size;}
+ public class Asset {public string name,digest,browser_download_url; public Asset proof;public long size;}
  public class Release {public string tag_name;public bool draft,prerelease;public Asset[] assets;}
  public static bool Enabled(){try{return Convert.ToInt32(Registry.GetValue(Pref,"AutoUpdate",1)??1)!=0;}catch{return false;}}
  public static void Set(bool enabled){Registry.SetValue(Pref,"AutoUpdate",enabled?1:0,RegistryValueKind.DWord);if(enabled)Check();}
@@ -47,7 +47,7 @@ class Updates {
  try{Run();}catch(Exception ex){Status(ex.GetType().Name);}finally{System.Threading.Interlocked.Exchange(ref busy,0);}});}
  static void Status(string message){try{Registry.SetValue(Pref,"UpdateStatus",DateTime.UtcNow.ToString("u")+" "+message);}catch{}}
  static HttpWebResponse Fetch(string url){
- var r=(HttpWebRequest)WebRequest.Create(url);r.UserAgent="MagicKeyboardTransfer/1.2.0";r.Timeout=30000;r.ReadWriteTimeout=30000;r.MaximumAutomaticRedirections=4;
+ var r=(HttpWebRequest)WebRequest.Create(url);r.UserAgent="MagicKeyboardTransfer/1.3.0";r.Timeout=30000;r.ReadWriteTimeout=30000;r.MaximumAutomaticRedirections=4;
  var resp=(HttpWebResponse)r.GetResponse();
  if(resp.ResponseUri.Scheme!="https"||resp.StatusCode!=HttpStatusCode.OK){resp.Dispose();throw new IOException();}
  return resp;}
@@ -59,7 +59,16 @@ class Updates {
  if(r==null||r.draft||r.prerelease||r.assets==null||!System.Text.RegularExpressions.Regex.IsMatch(r.tag_name??"",@"^v?[0-9]+\.[0-9]+\.[0-9]+$"))return null;
  Version v;if(!Version.TryParse(r.tag_name.TrimStart('v'),out v)||v<=current)return null;
  string file="MagicKeyboardTransfer-"+v+"-Setup.exe";
- foreach(var a in r.assets)if(a.name==file&&a.browser_download_url=="https://github.com/"+Repo+"/releases/download/"+r.tag_name+"/"+file&&a.size>0&&a.size<104857600&&System.Text.RegularExpressions.Regex.IsMatch(a.digest??"","^sha256:[0-9a-f]{64}$"))return a;
+ foreach(var a in r.assets)if(a.name==file&&a.browser_download_url=="https://github.com/"+Repo+"/releases/download/"+r.tag_name+"/"+file&&a.size>0&&a.size<104857600&&System.Text.RegularExpressions.Regex.IsMatch(a.digest??"","^sha256:[0-9a-f]{64}$")) {
+     foreach(var proof in r.assets) {
+         if(proof.name==file+".sig" && proof.size==384 &&
+            proof.browser_download_url==a.browser_download_url+".sig" &&
+            System.Text.RegularExpressions.Regex.IsMatch(proof.digest??"","^sha256:[0-9a-f]{64}$")) {
+             a.proof=proof;
+             return a;
+         }
+     }
+ }
  return null;}
  public static bool Valid(Stream f,Asset a){
  f.Position=0;using(var sha=SHA256.Create())return f.Length==a.size&&"sha256:"+BitConverter.ToString(sha.ComputeHash(f)).Replace("-","").ToLowerInvariant()==a.digest;}
@@ -191,20 +200,33 @@ class Updates {
  }
  static void InstallAsset(Asset asset,string tag,bool manual){
 
- string dir=Path.Combine(Path.GetTempPath(),"MKT-"+Guid.NewGuid().ToString("N"));Directory.CreateDirectory(dir);
- var path=Path.Combine(dir,asset.name);var runner=Path.Combine(dir,"Update.exe");
- bool handed=false;
- try{Download(asset,path,manual);if(!manual&&!Enabled())return;
- using(var src=typeof(Updates).Assembly.GetManifestResourceStream("Update.exe"))using(var dst=File.Open(runner,FileMode.CreateNew))src.CopyTo(dst);
- if(!manual&&!Enabled())return;
- Status("Installing "+tag);
- var info=new ProcessStartInfo(runner,Process.GetCurrentProcess().Id+" "+asset.name+" "+asset.digest+" "+asset.size+(manual?" manual":"")){UseShellExecute=false,WorkingDirectory=dir};
- using(var p=Process.Start(info))handed=p!=null;
- }finally{if(!handed){File.Delete(path);File.Delete(runner);}}}
+     string dir=Path.Combine(Path.GetTempPath(),"MKT-"+Guid.NewGuid().ToString("N"));
+     Directory.CreateDirectory(dir);
+     Integrity.RestrictDirectory(dir);
+     string path=Path.Combine(dir,asset.name);
+     string runner=Path.Combine(dir,"Update.exe");
+     bool handed=false;
+     try {
+         Download(asset.proof,path+".sig",manual);
+         Download(asset,path,manual);
+         Integrity.VerifyFile(path);
+         foreach(string name in new[]{"Update.exe","Update.exe.sig"}) {
+             using(var src=typeof(Updates).Assembly.GetManifestResourceStream(name))
+             using(var dst=File.Open(Path.Combine(dir,name),FileMode.CreateNew)) src.CopyTo(dst);
+         }
+         using(var locked=File.Open(runner,FileMode.Open,FileAccess.Read,FileShare.Read)){
+             Integrity.Verify(locked,"Update.exe",File.ReadAllBytes(runner+".sig"));
+             if(!manual&&!Enabled())return;
+             Status("Installing "+tag);
+             string args=Process.GetCurrentProcess().Id+" "+asset.name+" "+asset.digest+" "+asset.size+(manual?" manual":"");
+             using(var p=Process.Start(new ProcessStartInfo(runner,args){UseShellExecute=false,WorkingDirectory=dir}))
+                 handed=p!=null;
+         }
+     } finally {
+         if(!handed)foreach(var file in new[]{path,path+".sig",runner,runner+".sig"}) File.Delete(file);
+     }
+ }
 }
-
-
-
 internal static class AppDialog {
     [DllImport("dwmapi.dll")]
     static extern int DwmSetWindowAttribute(IntPtr window, int key, ref int value, int length);
@@ -285,4 +307,5 @@ internal static class AppDialog {
         }
     }
 }
+
 
