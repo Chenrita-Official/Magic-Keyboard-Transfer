@@ -47,7 +47,7 @@ class Updates {
  try{Run();}catch(Exception ex){Status(ex.GetType().Name);}finally{System.Threading.Interlocked.Exchange(ref busy,0);}});}
  static void Status(string message){try{Registry.SetValue(Pref,"UpdateStatus",DateTime.UtcNow.ToString("u")+" "+message);}catch{}}
  static HttpWebResponse Fetch(string url){
- var r=(HttpWebRequest)WebRequest.Create(url);r.UserAgent="MagicKeyboardTransfer/1.3.0";r.Timeout=30000;r.ReadWriteTimeout=30000;r.MaximumAutomaticRedirections=4;
+ var r=(HttpWebRequest)WebRequest.Create(url);r.UserAgent="MagicKeyboardTransfer/1.3.1";r.Timeout=30000;r.ReadWriteTimeout=30000;r.MaximumAutomaticRedirections=4;
  var resp=(HttpWebResponse)r.GetResponse();
  if(resp.ResponseUri.Scheme!="https"||resp.StatusCode!=HttpStatusCode.OK){resp.Dispose();throw new IOException();}
  return resp;}
@@ -88,17 +88,41 @@ class Updates {
  static readonly string[] Checking={"正在检查更新","Checking for updates","更新を確認中","업데이트 확인 중","正在檢查更新"};
  static readonly string[] Downloading={"正在下载并校验更新","Downloading and verifying update","更新をダウンロードして確認中","업데이트 다운로드 및 확인 중","正在下載並驗證更新"};
  static readonly string[] Installing={"正在启动安装程序","Starting installer","インストーラーを起動中","설치 프로그램 시작 중","正在啟動安裝程式"};
+ static readonly object windowLock = new object();
+ static bool opening;
  public static void Manual(int lang) {
-     if(window!=null && !window.IsDisposed){
-         window.Activate();
-         window.BringToFront();
-         return;
+     Status("Manual check requested");
+     lock (windowLock) {
+         var existing = window;
+         if (existing != null && !existing.IsDisposed && existing.IsHandleCreated) {
+             try { existing.BeginInvoke((MethodInvoker)existing.Present); return; }
+             catch (InvalidOperationException) { }
+         }
+         if (opening) return;
+         opening = true;
      }
-     window=new UpdateWindow(lang);
-     window.Show();
-     window.CheckNow();
+     var ui = new System.Threading.Thread(delegate() {
+         try {
+             using (var form = new UpdateWindow(lang)) {
+                 form.Shown += delegate {
+                     lock (windowLock) { window = form; opening = false; }
+                     Status("Update window shown");
+                     form.CheckNow();
+                 };
+                 form.Present();
+                 if(!form.IsDisposed)Application.Run(form);
+             }
+         } catch (Exception error) {
+             Status("Update window: " + error.GetType().Name);
+             MessageBox.Show(Messages[lang][2],Title,MessageBoxButtons.OK,MessageBoxIcon.Warning);
+         } finally {
+             lock (windowLock) { window = null; opening = false; }
+         }
+     });
+     ui.IsBackground = true;
+     ui.SetApartmentState(System.Threading.ApartmentState.STA);
+     ui.Start();
  }
-
  sealed class UpdateWindow:Form {
      readonly int lang;
      readonly Label message=new Label();
@@ -130,7 +154,21 @@ class Updates {
          primary.Click+=delegate{if(pending==null)Close();else Install();};
          animation.Tick+=delegate{message.Text=action+new string('.',1+(step++%3));};
          FormClosed+=delegate{animation.Dispose();};
+         Progress(Checking[lang]);
          AppDialog.Apply(this,AppDialog.Dark());
+     }
+     internal void Present() {
+         if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal;
+         Rectangle area = Screen.FromPoint(Cursor.Position).WorkingArea;
+         StartPosition = FormStartPosition.Manual;
+         Location = new Point(area.Left + Math.Max(0,(area.Width-Width)/2),
+                              area.Top + Math.Max(0,(area.Height-Height)/2));
+         TopMost = true;
+         if (!Visible) Show();
+         BringToFront();
+         Activate();
+         Refresh();
+         TopMost = true;
      }
      void Progress(string text){
          action=text;
@@ -142,6 +180,7 @@ class Updates {
      void Result(string text,Asset asset=null){
          if(IsDisposed)return;
          animation.Stop();
+         Status(text);
          pending=asset;
          message.Text=text;
          primary.Text=AppDialog.Buttons[lang][asset==null?0:1];
@@ -307,5 +346,7 @@ internal static class AppDialog {
         }
     }
 }
+
+
 
 

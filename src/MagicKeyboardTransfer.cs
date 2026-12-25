@@ -4,7 +4,7 @@ using System.Windows.Forms;
 using System.Runtime.InteropServices;
 using System.Diagnostics;
 using System.Threading;
-[assembly:System.Reflection.AssemblyFileVersion("1.3.0.0")]
+[assembly:System.Reflection.AssemblyFileVersion("1.3.1.0")]
 [assembly:System.Reflection.AssemblyTitle("Magic Keyboard Transfer")]
 [assembly:System.Reflection.AssemblyProduct("Magic Keyboard Transfer")]
 class MagicKeyboardTransfer {
@@ -279,8 +279,26 @@ class MagicKeyboardTransfer {
  catch(Exception){if(fade!=null)fade.Dispose();fade=null;}}
 
  readonly System.Windows.Forms.Timer blink=new System.Windows.Forms.Timer{Interval=65};
+ ToolStripMenuItem updateItem;
+ int updateLanguage;
+ bool checkQueued;
+ void RequestUpdate() {
+     if (checkQueued) return;
+     checkQueued = true;
+     var delay = new System.Windows.Forms.Timer { Interval = 190 };
+     delay.Tick += delegate {
+         delay.Dispose();
+         checkQueued = false;
+         if (Visible) Close(ToolStripDropDownCloseReason.CloseCalled);
+         Updates.Manual(updateLanguage);
+     };
+     delay.Start();
+ }
  bool quitAfter,acted; bool Accept(ToolStripItem item){if(skin.pressed==null)return true;if(acted||skin.pressed!=item)return false;acted=true;return true;}
- protected override void OnMouseUp(MouseEventArgs e){if(skin.pressed==null)base.OnMouseUp(e);} protected override bool ProcessCmdKey(ref Message m,Keys k){if(skin.pressed!=null&&k!=Keys.Escape)return true;return base.ProcessCmdKey(ref m,k);} protected override void OnItemClicked(ToolStripItemClickedEventArgs e){
+ protected override void OnMouseUp(MouseEventArgs e){ if (skin.pressed != null) return;
+ if (e.Button == MouseButtons.Left && GetItemAt(e.Location) == updateItem)
+     RequestUpdate();
+ base.OnMouseUp(e);} protected override bool ProcessCmdKey(ref Message m,Keys k){if(skin.pressed!=null&&k!=Keys.Escape)return true;return base.ProcessCmdKey(ref m,k);} protected override void OnItemClicked(ToolStripItemClickedEventArgs e){
  if(skin.pressed!=null)return;
  if(Visible&&e.ClickedItem.Enabled&&e.ClickedItem is ToolStripMenuItem){
  acted=false;skin.pressed=e.ClickedItem;skin.lit=false;quitAfter=e.ClickedItem==Items[Items.Count-1];
@@ -291,7 +309,8 @@ class MagicKeyboardTransfer {
  if(blink.Enabled&&skin.pressed!=null&&e.CloseReason==ToolStripDropDownCloseReason.ItemClicked)e.Cancel=true;if(!e.Cancel)BeginFade();}
  protected override void OnClosed(ToolStripDropDownClosedEventArgs e){
  blink.Stop();skin.pressed=null;bool quit=quitAfter;quitAfter=false;
- base.OnClosed(e);if(quit){if(fade!=null&&!fade.IsDisposed)fade.exitAfter=true;else Application.Exit();}}
+ base.OnClosed(e);
+ if(quit){if(fade!=null&&!fade.IsDisposed)fade.exitAfter=true;else Application.Exit();}}
  void Pulse(object sender,EventArgs args){
  if(!skin.lit){skin.lit=true;Refresh();return;}
  blink.Stop();Close(ToolStripDropDownCloseReason.ItemClicked);}
@@ -308,8 +327,11 @@ class MagicKeyboardTransfer {
  try{Updates.Set(!updates.Checked);updates.Checked=Updates.Enabled();}
  catch(Exception){AppDialog.Show(new[]{"无法保存更新设置。","Could not save update settings.","更新設定を保存できません。","업데이트 설정을 저장할 수 없습니다.","無法儲存更新設定。"}[lang],Title);}};
  var checkNow = new ToolStripMenuItem(new[]{"检查更新…","Check for updates…","アップデートを確認…","업데이트 확인…","檢查更新…"}[lang]);
+ updateItem=checkNow; updateLanguage=lang;
  checkNow.Click += delegate {
-     if (Accept(checkNow)) Updates.Manual(lang);
+     if (!Accept(checkNow)) return;
+     RequestUpdate();
+
  };
  var repair=new ToolStripMenuItem(new[]{"重启 Cirrus 功放","Restart Cirrus amp","Cirrus アンプを再起動","Cirrus 앰프 재시작","重新啟動 Cirrus 功放"}[lang]);
  repair.Click+=delegate { if(Accept(repair))SpeakerRepair.Restart(lang); };
@@ -454,47 +476,61 @@ class MagicKeyboardTransfer {
  static KeyboardInput Stroke(Keys key, bool release) {
      return new KeyboardInput {
          type = 1, payload = new KeyPayload { key = (ushort)key,
-         flags = (release ? 2u : 0u) | (key == Keys.RMenu ? 1u : 0u) }
+         flags = (release ? 2u : 0u) | (key == Keys.RMenu || key == Keys.Left || key == Keys.Right || key == Keys.LWin ? 1u : 0u) }
      };
  }
 
- static bool ClipboardShortcut(int key, bool up) {
+ static bool AltShortcut(int key, bool up) {
      int bit;
      switch (key) {
+         case (int)Keys.Left: bit = 512; break;
+         case (int)Keys.Right: bit = 1024; break;
+         case (int)Keys.Space: bit = 2048; break;
+         case 'Q': bit = 4096; break;
          case 'A': bit = 256; break;
          case 'C': bit = 32; break;
          case 'V': bit = 64; break;
          case 'X': bit = 128; break;
          default: return false;
      }
-     if ((activeKeys & bit) != 0) {
+     bool arrow = key == (int)Keys.Left || key == (int)Keys.Right;
+     if ((arrow && desktopKeys != 0 && (desktopKeys & (key == 37 ? 8 : 16)) != 0) ||
+         (key == (int)Keys.Space && space)) return false;
+     bool repeat = (activeKeys & bit) != 0;
+     if (repeat && (up || !arrow)) {
          if (up) {
              activeKeys &= ~bit;
              QueueIcon();
          }
          return true;
      }
-     if (up || Down(17) || Down(16) || Down(91) || Down(92)) return false;
+     if (up || Down(17) || Down(16) || Down(91) || Down(92)) return repeat;
      bool left = Down(164), right = Down(165);
-     if (left == right) return false;
+     if (left == right) return repeat;
      Keys alt = left ? Keys.LMenu : Keys.RMenu;
-     Keys letter = (Keys)key;
+     bool menu = key == (int)Keys.Q;
+     bool search = key == (int)Keys.Space;
+     Keys modifier = search ? Keys.LWin : Keys.LControlKey;
+     Keys letter = search ? Keys.S : (Keys)key;
      // Mask the standalone Alt press before releasing it and after restoring it.
      Keys mask = (Keys)0xE8;
-     var sequence = new[] {
+     var sequence = menu ? new[] {
+         Stroke(Keys.Space,false), Stroke(Keys.Space,true)
+     } : new[] {
          Stroke(mask,false), Stroke(mask,true), Stroke(alt,true),
-         Stroke(Keys.LControlKey,false), Stroke(letter,false), Stroke(letter,true),
-         Stroke(Keys.LControlKey,true), Stroke(alt,false), Stroke(mask,false), Stroke(mask,true)
+         Stroke(modifier,false), Stroke(letter,false), Stroke(letter,true),
+         Stroke(modifier,true), Stroke(alt,false), Stroke(mask,false), Stroke(mask,true)
      };
      int size = Marshal.SizeOf(typeof(KeyboardInput));
-     if (SendInput((uint)sequence.Length,sequence,size) == 0) return false;
+     if (SendInput((uint)sequence.Length,sequence,size) == 0) return repeat;
+     if (repeat) return true;
      activeKeys |= bit;
      QueueIcon();
      return true;
  }
 
  static bool Shortcut(int k,bool up){
- if(ClipboardShortcut(k,up))return true;
+ if(AltShortcut(k,up))return true;
  if(k==37||k==39)return DesktopKey(k,up);
  int bit=k==38?1:k==77?2:k==81?4:0;
  if(bit==0)return false;
@@ -638,7 +674,9 @@ class MagicKeyboardTransfer {
  AppDialog.Language=Locale();icon.ContextMenuStrip=new Popup(AppDialog.Language);
   dispatch=new Control();IntPtr handle=dispatch.Handle;
  images[0]=icon.Icon;for(int j=1;j<4;j++)images[j]=MakeIcon(images[0],j);
- tray=icon;RefreshIcon();icon.Visible=true;Reminder.Start();Updates.Start();Application.Run();tray=null;icon.Visible=false;
+ tray=icon;RefreshIcon();icon.Visible=true;
+ if (args.Length==1 && args[0]=="--check-updates") dispatch.BeginInvoke((MethodInvoker)delegate { Updates.Manual(Locale()); });
+ Reminder.Start();Updates.Start();Application.Run();tray=null;icon.Visible=false;
  foreach(var image in images)image.Dispose();}
  UnhookWindowsHookEx(hook);return 0;}}
 }
@@ -678,6 +716,8 @@ class Profiles {
  if(Select(list[j]))Remember(j);}catch(COMException){}}
 
 }
+
+
 
 
 
