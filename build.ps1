@@ -33,7 +33,7 @@ try {
     & $compiler @common /out:dist\Update.exe src\runner.cs src\Updates.cs dist\Integrity.cs
     if($LASTEXITCODE){throw "Updater compilation failed"}
     Sign-ReleaseFile dist\Update.exe
-    & $compiler @common /resource:dist\Update.exe,Update.exe /resource:dist\Update.exe.sig,Update.exe.sig /win32manifest:src\dpi.manifest /win32icon:assets\keyboard.ico "/out:dist\Magic Keyboard Transfer.exe" src\MagicKeyboardTransfer.cs src\Updates.cs dist\Integrity.cs
+    & $compiler @common /resource:dist\Update.exe,Update.exe /resource:dist\Update.exe.sig,Update.exe.sig /win32manifest:src\dpi.manifest /win32icon:assets\keyboard.ico "/out:dist\Magic Keyboard Transfer.exe" src\MagicKeyboardTransfer.cs src\Headsets.cs src\Updates.cs dist\Integrity.cs
     if($LASTEXITCODE){throw "App compilation failed"}
     Sign-ReleaseFile "dist\Magic Keyboard Transfer.exe"
     if($AppOnly){return}

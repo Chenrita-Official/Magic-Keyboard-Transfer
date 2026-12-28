@@ -4,10 +4,10 @@ using System.Windows.Forms;
 using System.Runtime.InteropServices;
 using System.Diagnostics;
 using System.Threading;
-[assembly:System.Reflection.AssemblyFileVersion("1.3.1.0")]
+[assembly:System.Reflection.AssemblyFileVersion("1.3.2.0")]
 [assembly:System.Reflection.AssemblyTitle("Magic Keyboard Transfer")]
 [assembly:System.Reflection.AssemblyProduct("Magic Keyboard Transfer")]
-class MagicKeyboardTransfer {
+partial class MagicKeyboardTransfer {
  delegate IntPtr Hook(int n,IntPtr w,IntPtr l);
  [DllImport("user32.dll",SetLastError=true)] static extern IntPtr SetWindowsHookEx(int k,Hook h,IntPtr m,uint t);
  [DllImport("user32.dll")] static extern bool UnhookWindowsHookEx(IntPtr h);
@@ -98,12 +98,15 @@ class MagicKeyboardTransfer {
  path.AddArc(x+w-diameter,y+h-diameter,diameter,diameter,0,90);path.AddArc(x,y+h-diameter,diameter,diameter,90,90);path.CloseFigure();return path;}
  protected override void OnRenderToolStripBorder(ToolStripRenderEventArgs e){e.Graphics.SmoothingMode=System.Drawing.Drawing2D.SmoothingMode.AntiAlias;using(var p=new Pen(line))using(var path=Round(0,0,e.ToolStrip.Width-1,e.ToolStrip.Height-1,D(16)))e.Graphics.DrawPath(p,path);}
  protected override void OnRenderSeparator(ToolStripSeparatorRenderEventArgs e){using(var p=new Pen(line))e.Graphics.DrawLine(p,D(8)-e.Item.Bounds.Left,e.Item.Height/2,e.ToolStrip.Width-D(8)-1-e.Item.Bounds.Left,e.Item.Height/2);}
+ protected override void OnRenderArrow(ToolStripArrowRenderEventArgs e){
+ e.ArrowColor=e.Item.Selected?SystemColors.HighlightText:fg;
+ base.OnRenderArrow(e);}
  protected override void OnRenderItemText(ToolStripItemTextRenderEventArgs e){}
  protected override void OnRenderMenuItemBackground(ToolStripItemRenderEventArgs e){
- var i=e.Item;var g=e.Graphics;bool title=i.Text==Title,hot=!title&&(pressed==null?i.Selected:pressed==i&&lit);
+ var i=e.Item;var g=e.Graphics;bool title=i.Text==Title,hot=i.Enabled&&!title&&(pressed==null?i.Selected:pressed==i&&lit);
  int row=i.Height-(i==i.Owner.Items[i.Owner.Items.Count-1]?Math.Max(0,D(5)-2):0);int inset=D(5);g.SmoothingMode=System.Drawing.Drawing2D.SmoothingMode.AntiAlias; if(glass!=null)g.DrawImageUnscaled(glass,-i.Bounds.X,-i.Bounds.Y); if(hot)using(var b=new SolidBrush(hover))using(var path=Round(inset-i.Bounds.Left,0,i.Owner.Width-2*inset-1,row-1,D(9)))g.FillPath(b,path);
  int left=D(title?13:32);bool hc=hot;Color ink=SystemInformation.HighContrast?SystemColors.HighlightText:(hover.R*299+hover.G*587+hover.B*114>160000?Color.Black:Color.White);
- TextRenderer.DrawText(g,i.Text,i.Font,new Rectangle(left,0,i.Width-left-D(6),row),hc?ink:fg,TextFormatFlags.VerticalCenter|TextFormatFlags.SingleLine|TextFormatFlags.NoPrefix|TextFormatFlags.NoPadding);
+ TextRenderer.DrawText(g,i.Text,i.Font,new Rectangle(left,0,i.Width-left-D(6),row),!title&&!i.Enabled?SystemColors.GrayText:hc?ink:fg,TextFormatFlags.VerticalCenter|TextFormatFlags.SingleLine|TextFormatFlags.NoPrefix|TextFormatFlags.NoPadding);
  if(!title&&((ToolStripMenuItem)i).Checked){
  var state=g.Save();g.SmoothingMode=System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
  using(var p=new Pen(hc?ink:accent,2*scale))g.DrawLines(p,new[]{new Point(D(14),i.Height/2),new Point(D(18),i.Height/2+D(4)),new Point(D(26),i.Height/2-D(5))});g.Restore(state);}
@@ -205,6 +208,20 @@ class MagicKeyboardTransfer {
  }
 
  class Popup:ContextMenuStrip {
+ readonly bool submenu;
+ public Popup(){
+     submenu=true;ShowImageMargin=false;ShowCheckMargin=false;Renderer=skin;
+     Opening+=delegate{
+         var parent=OwnerItem;
+         if(parent==null||parent.Owner==null)return;
+         var area=Screen.FromControl(parent.Owner).WorkingArea;
+         var pos=parent.Owner.PointToScreen(new Point(parent.Bounds.Right,parent.Bounds.Top));
+         if(pos.X+Width>area.Right)pos.X=parent.Owner.Left-Width;
+         pos.Y=Math.Max(area.Top,Math.Min(pos.Y,area.Bottom-Height));
+         skin.Frost(new Rectangle(pos,Size),BackColor.GetBrightness()<0.5f);
+     };
+     Closed+=delegate{if(skin.glass!=null){skin.glass.Dispose();skin.glass=null;}};
+ }
  Skin skin=new Skin();Font normal,bold;
  public void Fit(float scale,bool dark){
  skin.scale=scale;skin.Theme(dark);BackColor=skin.bg;
@@ -212,7 +229,7 @@ class MagicKeyboardTransfer {
  normal=new Font(SystemFonts.MenuFont.FontFamily,12*scale,FontStyle.Regular,GraphicsUnit.Pixel);
  bold=new Font(normal,FontStyle.Bold);
  int width=skin.D(212);
- foreach(ToolStripItem i in Items){i.Font=i==Items[0]?bold:normal;width=Math.Max(width,TextRenderer.MeasureText(i.Text,i.Font).Width+skin.D(40));}
+ foreach(ToolStripItem i in Items){i.Font=!submenu&&i==Items[0]?bold:normal;width=Math.Max(width,TextRenderer.MeasureText(i.Text,i.Font).Width+skin.D(i is ToolStripMenuItem&&((ToolStripMenuItem)i).HasDropDownItems?60:40));}
  MinimumSize=new Size(width+2,0);Padding=new Padding(1,skin.D(5),1,skin.D(5));
  foreach(ToolStripItem i in Items){i.AutoSize=false;i.Size=new Size(width,i is ToolStripSeparator?skin.D(7):skin.D(29)+(i==Items[Items.Count-1]?Math.Max(0,skin.D(5)-2):0));}
  }
@@ -230,7 +247,7 @@ class MagicKeyboardTransfer {
  return new Point(Math.Max(area.Left+gap,Math.Min(x,area.Right-size.Width-gap)),
  Math.Max(area.Top+gap,Math.Min(y,area.Bottom-size.Height-gap)));}
  void RaiseMenu(){
- if(IsDisposed||!Visible||!IsHandleCreated)return;
+ if(submenu||IsDisposed||!Visible||!IsHandleCreated)return;
  var pos=Place(Screen.FromPoint(anchor).WorkingArea,anchor,Size,skin.D(6));
  SetWindowPos(Handle,new IntPtr(-1),pos.X,pos.Y,0,0,0x11);}
  protected override void OnOpened(EventArgs e){
@@ -300,7 +317,7 @@ class MagicKeyboardTransfer {
      RequestUpdate();
  base.OnMouseUp(e);} protected override bool ProcessCmdKey(ref Message m,Keys k){if(skin.pressed!=null&&k!=Keys.Escape)return true;return base.ProcessCmdKey(ref m,k);} protected override void OnItemClicked(ToolStripItemClickedEventArgs e){
  if(skin.pressed!=null)return;
- if(Visible&&e.ClickedItem.Enabled&&e.ClickedItem is ToolStripMenuItem){
+ if(!submenu&&Visible&&e.ClickedItem.Enabled&&e.ClickedItem is ToolStripMenuItem&&!((ToolStripMenuItem)e.ClickedItem).HasDropDownItems){
  acted=false;skin.pressed=e.ClickedItem;skin.lit=false;quitAfter=e.ClickedItem==Items[Items.Count-1];
  Refresh();blink.Start();}
  base.OnItemClicked(e);}
@@ -342,12 +359,23 @@ class MagicKeyboardTransfer {
      Items.Add(repair);
  } else {
      repair.Dispose();
+     Items.Add(new ToolStripSeparator());
  }
+ var headset=Headsets.Item(lang,null);
+ Items.Add(headset);
  Items.Add(new ToolStripSeparator());
  Items.Add(new ToolStripMenuItem(t[1],null,delegate{}));
  Opening+=delegate{if(fade!=null&&!fade.IsDisposed)fade.Finish();anchor=Cursor.Position;
  uint x,y;if(GetDpiForMonitor(MonitorFromPoint(anchor,2),0,out x,out y)!=0)x=96;
  bool dark=Convert.ToInt32(Microsoft.Win32.Registry.GetValue(@"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize","AppsUseLightTheme",1))==0;
+ int slot=Items.IndexOf(headset);
+ Items.Remove(headset);
+ if(headset.HasDropDownItems)headset.DropDown.Dispose();
+ headset.Dispose();
+ try{headset=Headsets.Item(lang,Headsets.Read());}
+ catch(Exception){headset=Headsets.Item(lang,null);}
+ Items.Insert(slot,headset);
+ if(headset.HasDropDownItems)((Popup)headset.DropDown).Fit(x/96f,dark);
  Fit(x/96f,dark);start.Checked=EnabledState();PerformLayout();Size=GetPreferredSize(Size.Empty);skin.Frost(new Rectangle(Place(Screen.FromPoint(anchor).WorkingArea,anchor,Size,skin.D(6)),Size),dark);}; Closed+=delegate{if(skin.glass!=null){skin.glass.Dispose();skin.glass=null;}};
  start.Click+=delegate{if(!Accept(start))return;try{Toggle();start.Checked=EnabledState();}catch(Exception){AppDialog.Show(t[2],Title);}};
  }}
@@ -652,6 +680,7 @@ class MagicKeyboardTransfer {
  [STAThread] static int Main(string[] args){
  try {
      Integrity.VerifyFile(Application.ExecutablePath);
+     if (args.Length == 2 && args[0] == "--headset") return Headsets.Execute(args[1]);
      if (args.Length == 1 && args[0] == "--secure-install") {
          Integrity.ProtectInstallation(Application.StartupPath);
          return 0;

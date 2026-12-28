@@ -47,7 +47,7 @@ class Updates {
  try{Run();}catch(Exception ex){Status(ex.GetType().Name);}finally{System.Threading.Interlocked.Exchange(ref busy,0);}});}
  static void Status(string message){try{Registry.SetValue(Pref,"UpdateStatus",DateTime.UtcNow.ToString("u")+" "+message);}catch{}}
  static HttpWebResponse Fetch(string url){
- var r=(HttpWebRequest)WebRequest.Create(url);r.UserAgent="MagicKeyboardTransfer/1.3.1";r.Timeout=30000;r.ReadWriteTimeout=30000;r.MaximumAutomaticRedirections=4;
+ var r=(HttpWebRequest)WebRequest.Create(url);r.UserAgent="MagicKeyboardTransfer/1.3.2";r.Timeout=30000;r.ReadWriteTimeout=30000;r.MaximumAutomaticRedirections=4;
  var resp=(HttpWebResponse)r.GetResponse();
  if(resp.ResponseUri.Scheme!="https"||resp.StatusCode!=HttpStatusCode.OK){resp.Dispose();throw new IOException();}
  return resp;}
