@@ -33,10 +33,13 @@ try {
     & $compiler @common /out:dist\Update.exe src\runner.cs src\Updates.cs dist\Integrity.cs
     if($LASTEXITCODE){throw "Updater compilation failed"}
     Sign-ReleaseFile dist\Update.exe
-    & $compiler @common /resource:dist\Update.exe,Update.exe /resource:dist\Update.exe.sig,Update.exe.sig /win32manifest:src\dpi.manifest /win32icon:assets\keyboard.ico "/out:dist\Magic Keyboard Transfer.exe" src\MagicKeyboardTransfer.cs src\Headsets.cs src\Updates.cs dist\Integrity.cs
+    & $compiler @common /resource:dist\Update.exe,Update.exe /resource:dist\Update.exe.sig,Update.exe.sig /win32manifest:src\dpi.manifest /win32icon:assets\keyboard.ico "/out:dist\Magic Tray Tool.exe" src\MagicKeyboardTransfer.cs src\Headsets.cs src\FrameView.cs src\Updates.cs dist\Integrity.cs
     if($LASTEXITCODE){throw "App compilation failed"}
-    Sign-ReleaseFile "dist\Magic Keyboard Transfer.exe"
+    Sign-ReleaseFile "dist\Magic Tray Tool.exe"
     if($AppOnly){return}
+    & $compiler @common /win32icon:assets\keyboard.ico "/out:dist\Magic Keyboard Transfer.exe" src\LegacyLauncher.cs dist\Integrity.cs
+    if($LASTEXITCODE){throw "Upgrade launcher compilation failed"}
+    Sign-ReleaseFile "dist\Magic Keyboard Transfer.exe"
     if(!$ISCC){
         $ISCC=@("${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe","$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe") | Where-Object {Test-Path $_} | Select-Object -First 1
     }
@@ -47,6 +50,13 @@ try {
     Sign-ReleaseFile "dist\$name"
     $hash=(Get-FileHash "dist\$name").Hash.ToLowerInvariant()
     "$hash  $name" | Set-Content "dist\$name.sha256" -Encoding ascii
+    # The pre-rename updater validates the exact asset name and detached signature.
+    $legacy=$name.Replace("MagicTrayTool-","MagicKeyboardTransfer-")
+    Copy-Item "dist\$name" "dist\$legacy" -Force
+    $message=[Text.Encoding]::UTF8.GetBytes("MKT-v1`n"+$legacy+"`n"+$hash)
+    $sig=$key.SignData($message,[Security.Cryptography.HashAlgorithmName]::SHA256,[Security.Cryptography.RSASignaturePadding]::Pkcs1)
+    [IO.File]::WriteAllBytes((Join-Path $PSScriptRoot "dist\$legacy.sig"),$sig)
+    "$hash  $legacy" | Set-Content "dist\$legacy.sha256" -Encoding ascii
 } finally {
     if($key){$key.Dispose()}
     Pop-Location

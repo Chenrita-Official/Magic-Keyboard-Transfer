@@ -55,13 +55,14 @@ internal static class Integrity
     internal static void ProtectInstallation(string path)
     {
         var directory = new DirectoryInfo(path);
-        if (!directory.Name.Equals("Magic Keyboard Transfer", StringComparison.OrdinalIgnoreCase)
+        if ((!directory.Name.Equals("Magic Keyboard Transfer", StringComparison.OrdinalIgnoreCase)
+             && !directory.Name.Equals("Magic Tray Tool", StringComparison.OrdinalIgnoreCase))
             || directory.GetDirectories().Length != 0) throw new IOException("Dedicated folder required");
         foreach (var f in directory.GetFiles())
         {
             if ((f.Attributes & FileAttributes.ReparsePoint)!=0 ||
                 !System.Text.RegularExpressions.Regex.IsMatch(f.Name,
-                    @"^(Magic Keyboard Transfer\.exe(\.sig)?|unins[0-9]+\.(exe|dat|msg|tmp))$",
+                    @"^((Magic Tray Tool|Magic Keyboard Transfer)\.exe(\.sig)?|unins[0-9]+\.(exe|dat|msg|tmp))$",
                     System.Text.RegularExpressions.RegexOptions.IgnoreCase))
                 throw new IOException("Unexpected file in application folder");
         }

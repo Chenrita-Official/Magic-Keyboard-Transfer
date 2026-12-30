@@ -10,10 +10,10 @@ class Runner {
  if(a.Length==1 && a[0]=="--verify")return;
  bool manual = a.Length==5 && a[4]=="manual";
  var parent=Process.GetProcessById(int.Parse(a[0]));
- string app=parent.MainModule.FileName,title="Magic Keyboard Transfer";
+ string app=parent.MainModule.FileName,title="Magic Tray Tool";
  if(Path.GetFileName(app)!=title+".exe"||(!manual && !Updates.Enabled()))return;
  Integrity.VerifyFile(app);
- var match=System.Text.RegularExpressions.Regex.Match(a[1],@"^MagicKeyboardTransfer-(\d+\.\d+\.\d+)-Setup\.exe$");
+ var match=System.Text.RegularExpressions.Regex.Match(a[1],@"^MagicTrayTool-(\d+\.\d+\.\d+)-Setup\.exe$");
  if(!match.Success || new Version(match.Groups[1].Value)<=new Version(FileVersionInfo.GetVersionInfo(app).FileVersion))return;
  string path=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,Path.GetFileName(a[1]));
  using(var file=File.Open(path,FileMode.Open,FileAccess.Read,FileShare.Read)){

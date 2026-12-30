@@ -47,7 +47,7 @@ class Updates {
  try{Run();}catch(Exception ex){Status(ex.GetType().Name);}finally{System.Threading.Interlocked.Exchange(ref busy,0);}});}
  static void Status(string message){try{Registry.SetValue(Pref,"UpdateStatus",DateTime.UtcNow.ToString("u")+" "+message);}catch{}}
  static HttpWebResponse Fetch(string url){
- var r=(HttpWebRequest)WebRequest.Create(url);r.UserAgent="MagicKeyboardTransfer/1.3.2";r.Timeout=30000;r.ReadWriteTimeout=30000;r.MaximumAutomaticRedirections=4;
+ var r=(HttpWebRequest)WebRequest.Create(url);r.UserAgent="MagicTrayTool/1.3.5";r.Timeout=30000;r.ReadWriteTimeout=30000;r.MaximumAutomaticRedirections=4;
  var resp=(HttpWebResponse)r.GetResponse();
  if(resp.ResponseUri.Scheme!="https"||resp.StatusCode!=HttpStatusCode.OK){resp.Dispose();throw new IOException();}
  return resp;}
@@ -58,7 +58,7 @@ class Updates {
  public static Asset Choose(Release r,Version current){
  if(r==null||r.draft||r.prerelease||r.assets==null||!System.Text.RegularExpressions.Regex.IsMatch(r.tag_name??"",@"^v?[0-9]+\.[0-9]+\.[0-9]+$"))return null;
  Version v;if(!Version.TryParse(r.tag_name.TrimStart('v'),out v)||v<=current)return null;
- string file="MagicKeyboardTransfer-"+v+"-Setup.exe";
+ string file="MagicTrayTool-"+v+"-Setup.exe";
  foreach(var a in r.assets)if(a.name==file&&a.browser_download_url=="https://github.com/"+Repo+"/releases/download/"+r.tag_name+"/"+file&&a.size>0&&a.size<104857600&&System.Text.RegularExpressions.Regex.IsMatch(a.digest??"","^sha256:[0-9a-f]{64}$")) {
      foreach(var proof in r.assets) {
          if(proof.name==file+".sig" && proof.size==384 &&
@@ -76,7 +76,7 @@ class Updates {
  using(var r=Fetch(a.browser_download_url))using(var input=r.GetResponseStream())using(var f=new FileStream(path,FileMode.CreateNew,FileAccess.ReadWrite,FileShare.None)){
  byte[] buf=new byte[65536];int n;while((n=input.Read(buf,0,buf.Length))>0){if((!manual&&!Enabled())||f.Length+n>a.size)throw new IOException();f.Write(buf,0,n);}
  if(!Valid(f,a))throw new InvalidDataException();}}
- const string Title="Magic Keyboard Transfer";
+ const string Title="Magic Tray Tool";
  static readonly string[][] Messages={
      new[]{"已是最新版","发现新版本 {0}，现在下载、安装并重启软件吗？","更新检查或下载失败，请稍后重试。"},
      new[]{"You’re up to date","Version {0} is available. Download, install and restart now?","Update check or download failed. Try again later."},

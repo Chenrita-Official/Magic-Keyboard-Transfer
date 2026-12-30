@@ -4,13 +4,13 @@ using System.Windows.Forms;
 using System.Runtime.InteropServices;
 using System.Diagnostics;
 using System.Threading;
-[assembly:System.Reflection.AssemblyFileVersion("1.3.2.0")]
-[assembly:System.Reflection.AssemblyTitle("Magic Keyboard Transfer")]
-[assembly:System.Reflection.AssemblyProduct("Magic Keyboard Transfer")]
+[assembly:System.Reflection.AssemblyFileVersion("1.3.5.0")]
+[assembly:System.Reflection.AssemblyTitle("Magic Tray Tool")]
+[assembly:System.Reflection.AssemblyProduct("Magic Tray Tool")]
 partial class MagicKeyboardTransfer {
  delegate IntPtr Hook(int n,IntPtr w,IntPtr l);
  [DllImport("user32.dll",SetLastError=true)] static extern IntPtr SetWindowsHookEx(int k,Hook h,IntPtr m,uint t);
- [DllImport("user32.dll")] static extern bool UnhookWindowsHookEx(IntPtr h);
+ [DllImport("user32.dll",SetLastError=true)] static extern bool UnhookWindowsHookEx(IntPtr h);
  [DllImport("user32.dll")] static extern IntPtr CallNextHookEx(IntPtr h,int n,IntPtr w,IntPtr l);
  [DllImport("kernel32.dll")] static extern IntPtr GetModuleHandle(string s);
  [DllImport("user32.dll")] static extern short GetAsyncKeyState(int key);
@@ -18,7 +18,7 @@ partial class MagicKeyboardTransfer {
  [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
  [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h,IntPtr p);
  [DllImport("user32.dll")] static extern IntPtr GetKeyboardLayout(uint t);
- const string Title="Magic Keyboard Transfer", RunPath=@"Software\Microsoft\Windows\CurrentVersion\Run";
+ const string Title="Magic Tray Tool", RunPath=@"Software\Microsoft\Windows\CurrentVersion\Run";
  [DllImport("kernel32.dll")] static extern int GetUserGeoID(int kind);
  [DllImport("kernel32.dll",CharSet=CharSet.Unicode)] static extern int GetGeoInfoW(int id,int kind,System.Text.StringBuilder result,int length,int lang);
  [DllImport("kernel32.dll")] static extern ushort GetUserDefaultUILanguage();
@@ -41,7 +41,23 @@ partial class MagicKeyboardTransfer {
  new[]{"ログイン時に起動","終了","起動設定を変更できませんでした。"},
  new[]{"로그인 시 자동 실행","종료","자동 실행 설정을 변경할 수 없습니다."},
  new[]{"開機啟動","結束","無法變更開機啟動設定。"}};
+ static int Preference(string name,int fallback){
+     try{return Convert.ToInt32(Microsoft.Win32.Registry.GetValue(PrefPath,name,fallback)??fallback);}
+     catch(Exception){return fallback;}
+ }
+ static void SaveOption(string name,int value){
+     Microsoft.Win32.Registry.SetValue(PrefPath,name,value,Microsoft.Win32.RegistryValueKind.DWord);
+ }
+ // Zero follows Windows. Explicit choices use the locale index plus one.
+ static int LanguageChoice(){
+     int choice=Preference("MenuLanguage",0);
+     return choice>=1&&choice<=labels.Length?choice:0;
+ }
  static int Locale(){
+     int choice=LanguageChoice();
+     return choice==0?SystemLocale():choice-1;
+ }
+ static int SystemLocale(){
  try{var c=System.Globalization.CultureInfo.GetCultureInfo(GetUserDefaultUILanguage());
  if(c.Parent.Name=="zh-Hant"||c.Name=="zh-Hant")return 4;
  return Language(c.TwoLetterISOLanguageName,GetUserGeoID(16));}catch(ArgumentException){return 1;}}
@@ -62,8 +78,55 @@ partial class MagicKeyboardTransfer {
  hover=dark?Color.FromArgb(62,62,62):Color.FromArgb(232,232,232);
  accent=dark?Color.FromArgb(115,205,255):Color.FromArgb(0,95,160);
  if(SystemInformation.HighContrast){bg=SystemColors.Menu;fg=SystemColors.MenuText;hover=SystemColors.Highlight;line=accent=fg;}}
+ public Font secondary;
  public ToolStripItem pressed;public bool lit;public Bitmap glass;
  [DllImport("dwmapi.dll")]static extern int DwmGetColorizationColor(out uint value,out bool opaque);
+ static readonly double[] weights=GaussianWeights();
+ static double[] GaussianWeights(){
+     var values=new double[21];
+     for(int k=-10;k<=10;k++)values[k+10]=Math.Exp(-k*k/32.0);
+     return values;
+ }
+ // Preserve the original two passes, edge replication and per-pass truncation.
+ // Menu rendering is synchronous. Reuse small buffers on the UI thread only.
+ [ThreadStatic] static int[] scratch;
+ internal static void Blur(Bitmap small){
+     int w=small.Width,h=small.Height;
+     int lengthNeeded=checked(w*h+Math.Max(w,h)+20);
+     if(lengthNeeded<=16384&&(scratch==null||scratch.Length<lengthNeeded))scratch=new int[lengthNeeded];
+     var pixels=lengthNeeded<=16384?scratch:new int[lengthNeeded];
+     int line=w*h;
+     double sum=0;
+     foreach(double weight in weights)sum+=weight;
+     var data=small.LockBits(new Rectangle(0,0,w,h),System.Drawing.Imaging.ImageLockMode.ReadWrite,
+                             System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+     try{
+         for(int y=0;y<h;y++)Marshal.Copy(IntPtr.Add(data.Scan0,y*data.Stride),pixels,y*w,w);
+         for(int pass=0;pass<2;pass++){
+             int length=pass==0?w:h,count=pass==0?h:w,step=pass==0?1:w;
+             for(int n=0;n<count;n++){
+                 int start=pass==0?n*w:n;
+                 for(int i=0;i<length;i++)pixels[line+i+10]=pixels[start+i*step];
+                 for(int k=0;k<10;k++){
+                     pixels[line+k]=pixels[line+10];
+                     pixels[line+length+10+k]=pixels[line+length+9];
+                 }
+                 for(int i=0;i<length;i++){
+                     double r=0,g=0,b=0;
+                     for(int k=0;k<weights.Length;k++){
+                         int c=pixels[line+i+k];double weight=weights[k];
+                         r+=((c>>16)&255)*weight;g+=((c>>8)&255)*weight;b+=(c&255)*weight;
+                     }
+                     pixels[start+i*step]=unchecked((int)0xff000000)|((int)(r/sum)<<16)|((int)(g/sum)<<8)|(int)(b/sum);
+                 }
+             }
+         }
+         for(int y=0;y<h;y++)Marshal.Copy(pixels,y*w,IntPtr.Add(data.Scan0,y*data.Stride),w);
+     }finally{
+         small.UnlockBits(data);
+         Array.Clear(pixels,0,lengthNeeded);
+     }
+ }
  public void Frost(Rectangle rect,bool dark){
  if(glass!=null){glass.Dispose();glass=null;}
  if(SystemInformation.HighContrast)return;
@@ -75,22 +138,14 @@ partial class MagicKeyboardTransfer {
  using(var src=new Bitmap(w,h))using(var small=new Bitmap( Math.Max(1,w/D(3)),Math.Max(1,h/D(3)))){
  using(var g=Graphics.FromImage(src))g.CopyFromScreen(rect.Location,Point.Empty,rect.Size);
  using(var g=Graphics.FromImage(small)){g.InterpolationMode=System.Drawing.Drawing2D.InterpolationMode.HighQualityBilinear;g.DrawImage(src,0,0,small.Width,small.Height);}
- using(var tmp=new Bitmap(small.Width,small.Height)){
- for(int pass=0;pass<2;pass++){
- Bitmap a=pass==0?small:tmp,b=pass==0?tmp:small;
- for(int y=0;y<a.Height;y++)for(int x=0;x<a.Width;x++){
- double r=0,v=0,l=0,sum=0;
- for(int k=-10;k<=10;k++){
- double weight=Math.Exp(-k*k/32.0);
- Color c=a.GetPixel(Math.Min(a.Width-1,Math.Max(0,x+(pass==0?k:0))),Math.Min(a.Height-1,Math.Max(0,y+(pass==1?k:0))));
- r+=c.R*weight;v+=c.G*weight;l+=c.B*weight;sum+=weight;}
- b.SetPixel(x,y,Color.FromArgb((int)(r/sum),(int)(v/sum),(int)(l/sum)));}}}
+ Blur(small);
  glass=new Bitmap(w,h);
  using(var g=Graphics.FromImage(glass))using(var tint=new SolidBrush(Color.FromArgb(dark?161:183,bg))){
  g.InterpolationMode=System.Drawing.Drawing2D.InterpolationMode.HighQualityBicubic;g.DrawImage(small,0,0,w,h);g.FillRectangle(tint,0,0,w,h);}
  }}catch(System.ComponentModel.Win32Exception){}}
  protected override void OnRenderToolStripBackground(ToolStripRenderEventArgs e){
- if(glass==null)e.Graphics.Clear(bg);else e.Graphics.DrawImageUnscaled(glass,0,0);}
+ e.Graphics.Clear(bg);
+ if(glass!=null)e.Graphics.DrawImageUnscaled(glass,0,0);}
 
  public System.Drawing.Drawing2D.GraphicsPath Round(float x,float y,float w,float h,float diameter){
  var path=new System.Drawing.Drawing2D.GraphicsPath();
@@ -99,14 +154,34 @@ partial class MagicKeyboardTransfer {
  protected override void OnRenderToolStripBorder(ToolStripRenderEventArgs e){e.Graphics.SmoothingMode=System.Drawing.Drawing2D.SmoothingMode.AntiAlias;using(var p=new Pen(line))using(var path=Round(0,0,e.ToolStrip.Width-1,e.ToolStrip.Height-1,D(16)))e.Graphics.DrawPath(p,path);}
  protected override void OnRenderSeparator(ToolStripSeparatorRenderEventArgs e){using(var p=new Pen(line))e.Graphics.DrawLine(p,D(8)-e.Item.Bounds.Left,e.Item.Height/2,e.ToolStrip.Width-D(8)-1-e.Item.Bounds.Left,e.Item.Height/2);}
  protected override void OnRenderArrow(ToolStripArrowRenderEventArgs e){
+ // WinForms positions arrows against the measured text column, before our minimum width.
+ var owner=e.Item.Owner;
+ if(owner!=null){
+     int width=D(10);
+     e.ArrowRectangle=new Rectangle(owner.ClientSize.Width-e.Item.Bounds.Left-D(9)-width,0,width,e.Item.Height);
+ }
  e.ArrowColor=e.Item.Selected?SystemColors.HighlightText:fg;
  base.OnRenderArrow(e);}
  protected override void OnRenderItemText(ToolStripItemTextRenderEventArgs e){}
  protected override void OnRenderMenuItemBackground(ToolStripItemRenderEventArgs e){
  var i=e.Item;var g=e.Graphics;bool title=i.Text==Title,hot=i.Enabled&&!title&&(pressed==null?i.Selected:pressed==i&&lit);
- int row=i.Height-(i==i.Owner.Items[i.Owner.Items.Count-1]?Math.Max(0,D(5)-2):0);int inset=D(5);g.SmoothingMode=System.Drawing.Drawing2D.SmoothingMode.AntiAlias; if(glass!=null)g.DrawImageUnscaled(glass,-i.Bounds.X,-i.Bounds.Y); if(hot)using(var b=new SolidBrush(hover))using(var path=Round(inset-i.Bounds.Left,0,i.Owner.Width-2*inset-1,row-1,D(9)))g.FillPath(b,path);
+ int row=i.Height-(i.Margin.Bottom==0&&i==i.Owner.Items[i.Owner.Items.Count-1]?Math.Max(0,D(5)-2):0);int inset=D(5);g.SmoothingMode=System.Drawing.Drawing2D.SmoothingMode.AntiAlias; if(glass!=null)g.DrawImageUnscaled(glass,-i.Bounds.X,-i.Bounds.Y); if(hot)using(var b=new SolidBrush(hover))using(var path=Round(inset-i.Bounds.Left,0,i.Owner.Width-2*inset-1,row-1,D(9)))g.FillPath(b,path);
  int left=D(title?13:32);bool hc=hot;Color ink=SystemInformation.HighContrast?SystemColors.HighlightText:(hover.R*299+hover.G*587+hover.B*114>160000?Color.Black:Color.White);
  TextRenderer.DrawText(g,i.Text,i.Font,new Rectangle(left,0,i.Width-left-D(6),row),!title&&!i.Enabled?SystemColors.GrayText:hc?ink:fg,TextFormatFlags.VerticalCenter|TextFormatFlags.SingleLine|TextFormatFlags.NoPrefix|TextFormatFlags.NoPadding);
+ var translation=i.Tag as string;
+ if(translation!=null&&secondary!=null){
+     int x=left+TextRenderer.MeasureText(g,i.Text,i.Font,Size.Empty,TextFormatFlags.NoPadding|TextFormatFlags.SingleLine).Width+D(8);
+     var color=hc?ink:fg;
+     using(var brush=new SolidBrush(Color.FromArgb(SystemInformation.HighContrast?255:166,color)))
+     using(var format=new StringFormat(StringFormat.GenericTypographic)){
+         format.LineAlignment=StringAlignment.Center;
+         format.FormatFlags|=StringFormatFlags.NoWrap;
+         var saved=g.Save();
+         g.TextRenderingHint=System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
+         g.DrawString(translation,secondary,brush,new RectangleF(x,0,i.Width-x-D(6),row),format);
+         g.Restore(saved);
+     }
+ }
  if(!title&&((ToolStripMenuItem)i).Checked){
  var state=g.Save();g.SmoothingMode=System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
  using(var p=new Pen(hc?ink:accent,2*scale))g.DrawLines(p,new[]{new Point(D(14),i.Height/2),new Point(D(18),i.Height/2+D(4)),new Point(D(26),i.Height/2-D(5))});g.Restore(state);}
@@ -209,50 +284,142 @@ partial class MagicKeyboardTransfer {
 
  class Popup:ContextMenuStrip {
  readonly bool submenu;
+ // Keep the submenu layered across shows so revealing it never recreates its window.
+ [DllImport("user32.dll")] static extern bool SetLayeredWindowAttributes(IntPtr hwnd,uint key,byte alpha,uint flags);
+ protected override CreateParams CreateParams {
+     get{
+         var cp=base.CreateParams;
+         if(submenu)cp.ExStyle|=0x80000; // WS_EX_LAYERED
+         return cp;
+     }
+ }
+ void SubmenuAlpha(byte alpha){
+     if(!SetLayeredWindowAttributes(Handle,0,alpha,2)&&alpha==255)
+         Invalidate();
+ }
+ public bool SuppressOpen;
+ protected override void OnOpening(System.ComponentModel.CancelEventArgs e){
+     if(SuppressOpen){e.Cancel=true;return;}
+     base.OnOpening(e);
+ }
  public Popup(){
      submenu=true;ShowImageMargin=false;ShowCheckMargin=false;Renderer=skin;
+     SetStyle(ControlStyles.AllPaintingInWmPaint|ControlStyles.OptimizedDoubleBuffer,true);
      Opening+=delegate{
+         if(fade!=null&&!fade.IsDisposed)fade.Finish();
+         PerformLayout();Size=GetPreferredSize(Size.Empty);
+         ClipCorners();
+         SubmenuAlpha(0);
          var parent=OwnerItem;
          if(parent==null||parent.Owner==null)return;
-         var area=Screen.FromControl(parent.Owner).WorkingArea;
-         var pos=parent.Owner.PointToScreen(new Point(parent.Bounds.Right,parent.Bounds.Top));
-         if(pos.X+Width>area.Right)pos.X=parent.Owner.Left-Width;
-         pos.Y=Math.Max(area.Top,Math.Min(pos.Y,area.Bottom-Height));
-         skin.Frost(new Rectangle(pos,Size),BackColor.GetBrightness()<0.5f);
+         var root=parent.Owner as Popup;
+         workArea=root!=null&&root.placed?root.workArea:Screen.FromControl(parent.Owner).WorkingArea;
+         parentRect=parent.Owner.Bounds;
+         rowRect=parent.Owner.RectangleToScreen(parent.Bounds);
+         PreparePosition(BackColor.GetBrightness()<0.5f);
      };
      Closed+=delegate{if(skin.glass!=null){skin.glass.Dispose();skin.glass=null;}};
  }
  Skin skin=new Skin();Font normal,bold;
+ // Move the hidden window first, so WM_DPICHANGED runs before manual font and row sizing.
+ void FitOnMonitor(Rectangle area,float scale,bool dark){
+     if(!Visible&&MonitorFromWindow(Handle,2)!=MonitorFromPoint(area.Location,2)){
+         int x=area.Left+Math.Max(0,(area.Width-Width)/2);
+         int y=area.Top+Math.Max(0,(area.Height-Height)/2);
+         SetWindowPos(Handle,IntPtr.Zero,x,y,0,0,0x15);
+     }
+     Fit(scale,dark);
+ }
+ [DllImport("user32.dll")]static extern IntPtr MonitorFromWindow(IntPtr window,uint flags);
  public void Fit(float scale,bool dark){
  skin.scale=scale;skin.Theme(dark);BackColor=skin.bg;
- if(normal!=null){normal.Dispose();bold.Dispose();}
+ if(normal!=null){normal.Dispose();bold.Dispose();skin.secondary.Dispose();}
  normal=new Font(SystemFonts.MenuFont.FontFamily,12*scale,FontStyle.Regular,GraphicsUnit.Pixel);
  bold=new Font(normal,FontStyle.Bold);
+ skin.secondary=new Font(normal.FontFamily,11*scale,FontStyle.Regular,GraphicsUnit.Pixel);
  int width=skin.D(212);
- foreach(ToolStripItem i in Items){i.Font=!submenu&&i==Items[0]?bold:normal;width=Math.Max(width,TextRenderer.MeasureText(i.Text,i.Font).Width+skin.D(i is ToolStripMenuItem&&((ToolStripMenuItem)i).HasDropDownItems?60:40));}
+ foreach(ToolStripItem i in Items){i.Font=!submenu&&i==Items[0]?bold:normal;int extra=i.Tag is string?skin.D(8)+TextRenderer.MeasureText((string)i.Tag,skin.secondary).Width:0;
+ width=Math.Max(width,extra+TextRenderer.MeasureText(i.Text,i.Font).Width+skin.D(i is ToolStripMenuItem&&((ToolStripMenuItem)i).HasDropDownItems?60:40));}
  MinimumSize=new Size(width+2,0);Padding=new Padding(1,skin.D(5),1,skin.D(5));
- foreach(ToolStripItem i in Items){i.AutoSize=false;i.Size=new Size(width,i is ToolStripSeparator?skin.D(7):skin.D(29)+(i==Items[Items.Count-1]?Math.Max(0,skin.D(5)-2):0));}
+ foreach(ToolStripItem i in Items){
+     i.AutoSize=false;
+     int gap=Math.Max(0,skin.D(5)-2);
+     // WinForms resets the dropdown padding to two pixels during layout.
+     if(submenu)i.Margin=new Padding(0,i==Items[0]?gap:0,0,i==Items[Items.Count-1]?gap:0);
+     i.Size=new Size(width,i is ToolStripSeparator?skin.D(7):skin.D(29)+(!submenu&&i==Items[Items.Count-1]?gap:0));
  }
- protected override void Dispose(bool disposing){if(disposing)blink.Dispose();base.Dispose(disposing);if(disposing&&normal!=null){normal.Dispose();bold.Dispose();normal=null;}}
+ }
+ protected override void Dispose(bool disposing){if(disposing)blink.Dispose();base.Dispose(disposing);if(disposing&&normal!=null){normal.Dispose();bold.Dispose();skin.secondary.Dispose();normal=null;}}
  void ClipCorners(){
  if(skin==null||skin.scale<=0||Width<skin.D(16)||Height<skin.D(16))return;
  using(var path=skin.Round(0,0,Width,Height,skin.D(16)))Region=new Region(path);}
  protected override void OnSizeChanged(EventArgs e){base.OnSizeChanged(e);ClipCorners();}
  [DllImport("user32.dll")] static extern bool SetWindowPos(IntPtr h,IntPtr after,int x,int y,int w,int height,uint flags);
  Point anchor;
+ Point? pressedAt;
+ Rectangle workArea,parentRect,rowRect;
+ bool placed;
+ public void CaptureClick(Point point){pressedAt=point;}
+ public void ClearClick(){pressedAt=null;}
+ [StructLayout(LayoutKind.Sequential)]
+ struct WindowPos {
+     public IntPtr hwnd,after;
+     public int x,y,cx,cy;
+     public uint flags;
+ }
+ static int Clamp(int value,int min,int max){
+     return Math.Max(min,Math.Min(value,max));
+ }
  public static Point Place(Rectangle area,Point pt,Size size,int gap){
- int x=pt.X-size.Width;
- int y=pt.Y-size.Height-gap;
- if(y<area.Top+gap)y=pt.Y+gap;
- return new Point(Math.Max(area.Left+gap,Math.Min(x,area.Right-size.Width-gap)),
- Math.Max(area.Top+gap,Math.Min(y,area.Bottom-size.Height-gap)));}
- void RaiseMenu(){
- if(submenu||IsDisposed||!Visible||!IsHandleCreated)return;
- var pos=Place(Screen.FromPoint(anchor).WorkingArea,anchor,Size,skin.D(6));
- SetWindowPos(Handle,new IntPtr(-1),pos.X,pos.Y,0,0,0x11);}
+     int x=pt.X-size.Width;
+     int y=pt.Y-size.Height-gap;
+     if(y<area.Top+gap)y=pt.Y+gap;
+     return new Point(Clamp(x,area.Left+gap,area.Right-size.Width-gap),
+                      Clamp(y,area.Top+gap,area.Bottom-size.Height-gap));
+ }
+ public static Point PlaceChild(Rectangle area,Rectangle parent,Rectangle row,Size size,int gap,int inset){
+     int right=area.Right-gap-parent.Right,left=parent.Left-area.Left-gap;
+     bool useRight=right>=size.Width||(left<size.Width&&right>=left);
+     int x=useRight?parent.Right:parent.Left-size.Width;
+     // Align the first row, or the last one when expanding upwards.
+     int y=row.Top-inset;
+     if(y+size.Height>area.Bottom-gap)y=row.Bottom+inset-size.Height;
+     return new Point(Clamp(x,area.Left+gap,area.Right-size.Width-gap),
+                      Clamp(y,area.Top+gap,area.Bottom-size.Height-gap));
+ }
+ Point PositionFor(Size size){
+     return submenu?PlaceChild(workArea,parentRect,rowRect,size,skin.D(6),skin.D(5)):
+         Place(workArea,anchor,size,skin.D(6));
+ }
+ void PreparePosition(bool dark){
+     placed=true;
+     PositionWindow();
+     skin.Frost(new Rectangle(PositionFor(Size),Size),dark);
+ }
+ void PositionWindow(){
+     if(!placed||IsDisposed)return;
+     var pos=PositionFor(Size);
+     SetWindowPos(Handle,new IntPtr(-1),pos.X,pos.Y,0,0,0x11);
+ }
+ protected override void WndProc(ref Message m){
+     base.WndProc(ref m);
+     // WinForms may reposition the dropdown again after Opening, including on a DPI change.
+     if(m.Msg!=0x46||!placed||m.LParam==IntPtr.Zero)return; // WM_WINDOWPOSCHANGING
+     var wp=(WindowPos)Marshal.PtrToStructure(m.LParam,typeof(WindowPos));
+     if((wp.flags&3)==3||(wp.flags&0x80)!=0)return;
+     Size size=(wp.flags&1)!=0||wp.cx<=0||wp.cy<=0?Size:new Size(wp.cx,wp.cy);
+     Point pt=PositionFor(size);
+     wp.x=pt.X;wp.y=pt.Y;wp.flags&=~2u;
+     Marshal.StructureToPtr(wp,m.LParam,false);
+ }
  protected override void OnOpened(EventArgs e){
- ClipCorners();base.OnOpened(e);RaiseMenu();
- if(Visible)BeginInvoke((MethodInvoker)RaiseMenu);}
+     try{
+         PositionWindow();
+         ClipCorners();
+         base.OnOpened(e);
+         if(Visible)Refresh();
+     }finally{if(submenu&&IsHandleCreated&&!IsDisposed)SubmenuAlpha(255);}
+ }
  sealed class FadeLayer:IDisposable{
  [DllImport("user32.dll",CharSet=CharSet.Unicode)]static extern IntPtr CreateWindowEx(int ex,string cls,string text,int style,int x,int y,int w,int h,IntPtr parent,IntPtr menu,IntPtr inst,IntPtr arg);
  [DllImport("user32.dll")]static extern bool DestroyWindow(IntPtr h);
@@ -325,35 +492,60 @@ partial class MagicKeyboardTransfer {
  base.OnClosing(e);
  if(blink.Enabled&&skin.pressed!=null&&e.CloseReason==ToolStripDropDownCloseReason.ItemClicked)e.Cancel=true;if(!e.Cancel)BeginFade();}
  protected override void OnClosed(ToolStripDropDownClosedEventArgs e){
- blink.Stop();skin.pressed=null;bool quit=quitAfter;quitAfter=false;
+ placed=false;blink.Stop();skin.pressed=null;bool quit=quitAfter;quitAfter=false;
  base.OnClosed(e);
  if(quit){if(fade!=null&&!fade.IsDisposed)fade.exitAfter=true;else Application.Exit();}}
  void Pulse(object sender,EventArgs args){
  if(!skin.lit){skin.lit=true;Refresh();return;}
  blink.Stop();Close(ToolStripDropDownCloseReason.ItemClicked);}
 
+ static readonly string[][] languageNames={
+     new[]{"简体中文","英语","日语","韩语","繁体中文"},
+     new[]{"Simplified Chinese","English","Japanese","Korean","Traditional Chinese"},
+     new[]{"中国語（簡体字）","英語","日本語","韓国語","中国語（繁体字）"},
+     new[]{"중국어 간체","영어","일본어","한국어","중국어 번체"},
+     new[]{"簡體中文","英語","日語","韓語","繁體中文"}
+ };
+ static ToolStripMenuItem Localized(int lang,params string[] text){
+     return new ToolStripMenuItem(text[lang]){Tag=text};
+ }
+ static void SettingError(int lang){
+     AppDialog.Show(new[]{"无法更改设置。","Could not change the setting.","設定を変更できません。","설정을 변경할 수 없습니다.","無法變更設定。"}[lang],Title);
+ }
  public Popup(int lang){blink.Tick+=Pulse;
  var t=labels[lang];ShowImageMargin=false;ShowCheckMargin=false;Renderer=skin;
- var effects=new ToolStripMenuItem(new[]{"动态托盘图标","Dynamic tray icon","トレイアイコンの変化","동적 트레이 아이콘","動態系統匣圖示"}[lang]){Checked=dynamicIcon};
+ var effects=Localized(lang,"动态托盘图标","Dynamic tray icon","トレイアイコンの変化","동적 트레이 아이콘","動態系統匣圖示");effects.Checked=dynamicIcon;
  effects.Click+=delegate{if(!Accept(effects))return;
  try{Microsoft.Win32.Registry.SetValue(PrefPath,"DynamicIcon",dynamicIcon?0:1,Microsoft.Win32.RegistryValueKind.DWord);}
  catch(Exception){AppDialog.Show(new[]{"无法保存图标设置。","Could not save icon settings.","アイコン設定を保存できません。","아이콘 설정을 저장할 수 없습니다.","無法儲存圖示設定。"}[lang],Title);return;}
  dynamicIcon=!dynamicIcon;effects.Checked=dynamicIcon;RefreshIcon();};
- var updates=new ToolStripMenuItem(new[]{"自动更新","Automatic updates","自動更新","자동 업데이트","自動更新"}[lang]){Checked=Updates.Enabled()};
+ var updates=Localized(lang,"自动更新","Automatic updates","自動更新","자동 업데이트","自動更新");updates.Checked=Updates.Enabled();
  updates.Click+=delegate{if(!Accept(updates))return;
  try{Updates.Set(!updates.Checked);updates.Checked=Updates.Enabled();}
  catch(Exception){AppDialog.Show(new[]{"无法保存更新设置。","Could not save update settings.","更新設定を保存できません。","업데이트 설정을 저장할 수 없습니다.","無法儲存更新設定。"}[lang],Title);}};
- var checkNow = new ToolStripMenuItem(new[]{"检查更新…","Check for updates…","アップデートを確認…","업데이트 확인…","檢查更新…"}[lang]);
+ var checkNow = Localized(lang,"检查更新…","Check for updates…","アップデートを確認…","업데이트 확인…","檢查更新…");
  updateItem=checkNow; updateLanguage=lang;
  checkNow.Click += delegate {
      if (!Accept(checkNow)) return;
      RequestUpdate();
 
  };
- var repair=new ToolStripMenuItem(new[]{"重启 Cirrus 功放","Restart Cirrus amp","Cirrus アンプを再起動","Cirrus 앰프 재시작","重新啟動 Cirrus 功放"}[lang]);
+ var repair=Localized(lang,"重启 Cirrus 功放","Restart Cirrus amp","Cirrus アンプを再起動","Cirrus 앰프 재시작","重新啟動 Cirrus 功放");
  repair.Click+=delegate { if(Accept(repair))SpeakerRepair.Restart(lang); };
+ var mapping=Localized(lang,"键位转移","Key remapping","キー割り当ての変更","키 매핑","鍵位轉移");
+ mapping.Checked=hook!=IntPtr.Zero;
+ mapping.Click+=delegate{
+     if(!Accept(mapping))return;
+     try{
+         bool enable=hook==IntPtr.Zero;
+         SetMapping(enable);
+         try{SaveOption("KeyRemapping",enable?1:0);}
+         catch{SetMapping(!enable);throw;}
+     }catch(Exception){SettingError(lang);}
+     mapping.Checked=hook!=IntPtr.Zero;
+ };
  var start=new ToolStripMenuItem(t[0]){Checked=EnabledState()};
- Items.AddRange(new ToolStripItem[]{new ToolStripMenuItem(Title){Enabled=false},new ToolStripSeparator(),start,effects,updates,checkNow});
+ Items.AddRange(new ToolStripItem[]{new ToolStripMenuItem(Title){Enabled=false},new ToolStripSeparator(),mapping,start,effects,updates,checkNow});
  if (SpeakerRepair.Supported()) {
      Items.Add(new ToolStripSeparator());
      Items.Add(repair);
@@ -361,13 +553,56 @@ partial class MagicKeyboardTransfer {
      repair.Dispose();
      Items.Add(new ToolStripSeparator());
  }
+ if(FrameView.Supported()){
+     var monitor=Localized(lang,"重启 NVIDIA 性能监控","Restart NVIDIA performance monitor","NVIDIA パフォーマンス監視を再起動","NVIDIA 성능 모니터링 재시작","重新啟動 NVIDIA 效能監控");
+     monitor.Click+=delegate{if(Accept(monitor))FrameView.Restart(monitor,lang);};
+     Items.Add(monitor);
+ }
  var headset=Headsets.Item(lang,null);
  Items.Add(headset);
  Items.Add(new ToolStripSeparator());
- Items.Add(new ToolStripMenuItem(t[1],null,delegate{}));
- Opening+=delegate{if(fade!=null&&!fade.IsDisposed)fade.Finish();anchor=Cursor.Position;
+ var language=Localized(lang,"语言","Language","言語","언어","語言");
+ var choices=new Popup();
+ language.DropDown=choices;
+ var system=Localized(lang,"跟随系统语言","Use system language","システム言語を使用","시스템 언어 사용","跟隨系統語言");
+ var options=new[]{system,new ToolStripMenuItem("简体中文"),new ToolStripMenuItem("English"),
+     new ToolStripMenuItem("日本語"),new ToolStripMenuItem("한국어"),new ToolStripMenuItem("繁體中文")};
+ foreach(int index in new[]{0,1,5,2,3,4}){
+     int choice=index;
+     var option=options[choice];
+     choices.Items.Add(option);
+     if(choice==0)choices.Items.Add(new ToolStripSeparator());
+     option.Click+=delegate{
+         try{
+             SaveOption("MenuLanguage",choice);
+             AppDialog.Language=Locale();
+         }catch(Exception){SettingError(lang);}
+     };
+ }
+ Items.Add(language);
+ var exit=new ToolStripMenuItem(t[1]);
+ Items.Add(exit);
+ Opening+=delegate{if(fade!=null&&!fade.IsDisposed)fade.Finish();anchor=pressedAt??Cursor.Position;pressedAt=null;
+ workArea=Screen.FromPoint(anchor).WorkingArea;
  uint x,y;if(GetDpiForMonitor(MonitorFromPoint(anchor,2),0,out x,out y)!=0)x=96;
  bool dark=Convert.ToInt32(Microsoft.Win32.Registry.GetValue(@"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize","AppsUseLightTheme",1))==0;
+ lang=updateLanguage=AppDialog.Language=Locale();
+ t=labels[lang];
+ start.Text=t[0];exit.Text=t[1];
+ mapping.Checked=hook!=IntPtr.Zero;
+ foreach(ToolStripItem item in Items){
+     var translations=item.Tag as string[];
+     if(translations!=null)item.Text=translations[lang];
+ }
+ system.Text=((string[])system.Tag)[lang];
+ for(int i=1;i<options.Length;i++){
+     string translated=languageNames[lang][i-1];
+     options[i].Tag=translated;
+     options[i].AccessibleName=options[i].Text+" "+translated;
+ }
+ int selected=LanguageChoice();
+ for(int i=0;i<options.Length;i++)options[i].Checked=i==selected;
+ choices.FitOnMonitor(workArea,x/96f,dark);
  int slot=Items.IndexOf(headset);
  Items.Remove(headset);
  if(headset.HasDropDownItems)headset.DropDown.Dispose();
@@ -375,8 +610,8 @@ partial class MagicKeyboardTransfer {
  try{headset=Headsets.Item(lang,Headsets.Read());}
  catch(Exception){headset=Headsets.Item(lang,null);}
  Items.Insert(slot,headset);
- if(headset.HasDropDownItems)((Popup)headset.DropDown).Fit(x/96f,dark);
- Fit(x/96f,dark);start.Checked=EnabledState();PerformLayout();Size=GetPreferredSize(Size.Empty);skin.Frost(new Rectangle(Place(Screen.FromPoint(anchor).WorkingArea,anchor,Size,skin.D(6)),Size),dark);}; Closed+=delegate{if(skin.glass!=null){skin.glass.Dispose();skin.glass=null;}};
+ if(headset.HasDropDownItems)((Popup)headset.DropDown).FitOnMonitor(workArea,x/96f,dark);
+ FitOnMonitor(workArea,x/96f,dark);start.Checked=EnabledState();PerformLayout();Size=GetPreferredSize(Size.Empty);PreparePosition(dark);}; Closed+=delegate{if(skin.glass!=null){skin.glass.Dispose();skin.glass=null;}};
  start.Click+=delegate{if(!Accept(start))return;try{Toggle();start.Checked=EnabledState();}catch(Exception){AppDialog.Show(t[2],Title);}};
  }}
  [DllImport("imm32.dll")]static extern IntPtr ImmGetDefaultIMEWnd(IntPtr h);
@@ -437,7 +672,8 @@ partial class MagicKeyboardTransfer {
  if(tray==null)return;
  int state=!dynamicIcon?0:(Control.IsKeyLocked(Keys.CapsLock)?2:0)|((activeKeys!=0||held||space||(shiftKey!=0&&oldIme!=IntPtr.Zero))?1:0);
  if(shown!=state){tray.Icon=images[state];shown=state;}}
- static void QueueIcon(){if(dynamicIcon&&tray!=null)dispatch.BeginInvoke((MethodInvoker)RefreshIcon);}
+ static readonly MethodInvoker refreshAction=RefreshIcon;
+ static void QueueIcon(){if(dynamicIcon&&tray!=null)dispatch.BeginInvoke(refreshAction);}
 
  [DllImport("user32.dll")]static extern bool PostMessage(IntPtr h,int msg,IntPtr w,IntPtr l);
  [DllImport("user32.dll")]static extern bool ShowWindowAsync(IntPtr h,int cmd);
@@ -625,10 +861,11 @@ partial class MagicKeyboardTransfer {
  if(save){due=Next(DateTime.UtcNow);try{Microsoft.Win32.Registry.SetValue(PrefPath,"RemindAtUtc",due.Ticks,Microsoft.Win32.RegistryValueKind.QWord);}catch(Exception){}}
  timer.Interval=(int)Math.Min(3600000,Math.Max(50,Math.Ceiling((due-DateTime.UtcNow).TotalMilliseconds)));timer.Start();}
  internal static void Start(){
- L=words[Locale()];try{due=new DateTime(Convert.ToInt64(Microsoft.Win32.Registry.GetValue(PrefPath,"RemindAtUtc",0)),DateTimeKind.Utc);}catch(Exception){}
+ try{due=new DateTime(Convert.ToInt64(Microsoft.Win32.Registry.GetValue(PrefPath,"RemindAtUtc",0)),DateTimeKind.Utc);}catch(Exception){}
  timer.Tick+=delegate{timer.Stop();if(busy)return;if(due>DateTime.UtcNow){Schedule(false);return;}busy=true;
  ThreadPool.QueueUserWorkItem(delegate{var list=Scan();try{dispatch.BeginInvoke((MethodInvoker)delegate{busy=false;if(list.Count==0){due=Next(DateTime.UtcNow);Schedule(false);}else Show(list);});}catch(InvalidOperationException){}});};Schedule(false);}
  static void Show(System.Collections.Generic.List<Entry> list){
+ L=words[Locale()];
  var form=new Form{Text=Title+" · "+L[0],Icon=images[0],StartPosition=FormStartPosition.CenterScreen,FormBorderStyle=FormBorderStyle.FixedDialog,MinimizeBox=false,MaximizeBox=false,BackColor=SystemColors.Window,AutoScaleMode=AutoScaleMode.None};
  float scale;using(var g=form.CreateGraphics())scale=g.DpiX/96f;
  Func<int,int> d=x=>(int)Math.Round(x*scale);
@@ -657,13 +894,29 @@ partial class MagicKeyboardTransfer {
  static IntPtr hook;
  static bool held,longPress,space;
 
- static System.Windows.Forms.Timer hold=new System.Windows.Forms.Timer{Interval=400},check=new System.Windows.Forms.Timer{Interval=230},quit=new System.Windows.Forms.Timer{Interval=300};
+ static System.Windows.Forms.Timer hold=new System.Windows.Forms.Timer{Interval=400},check=new System.Windows.Forms.Timer{Interval=230};
  static bool Down(int k){return GetAsyncKeyState(k)<0;}
  static void Key(byte k,bool up){keybd_event(k,0,(up?2u:0u)|(k==37||k==39||k==91||k==163?1u:0u),UIntPtr.Zero);}
  static void Tap(byte k){Key(k,false);Key(k,true);}
  static bool cycling;
+ static void SetMapping(bool enable){
+     if(enable==(hook!=IntPtr.Zero))return;
+     if(enable){
+         hook=SetWindowsHookEx(13,callback,GetModuleHandle(null),0);
+         if(hook==IntPtr.Zero)throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error());
+     }else{
+         if(!UnhookWindowsHookEx(hook)&&Marshal.GetLastWin32Error()!=1404)
+             throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error());
+         hook=IntPtr.Zero;
+         hold.Stop();restore.Stop();
+         held=longPress=space=cycling=false;
+         activeKeys=desktopKeys=shiftKey=0;
+         oldIme=IntPtr.Zero;
+         RefreshIcon();
+     }
+ }
  static IntPtr Filter(int n,IntPtr w,IntPtr l){
- if(n>=0 && (Marshal.ReadInt32(l,8)&16)==0){
+ if(hook!=IntPtr.Zero && n>=0 && (Marshal.ReadInt32(l,8)&16)==0){
  int k=Marshal.ReadInt32(l);bool up=(Marshal.ReadInt32(l,8)&128)!=0;
  if(up&&(k==162||k==163||k==17))cycling=false;
  int priorShift=shiftKey;WatchShift(k,up);if(priorShift!=shiftKey)QueueIcon();if(Shortcut(k,up))return (IntPtr)1;if(k==20){
@@ -680,6 +933,7 @@ partial class MagicKeyboardTransfer {
  [STAThread] static int Main(string[] args){
  try {
      Integrity.VerifyFile(Application.ExecutablePath);
+     if (args.Length == 1 && args[0] == "--restart-frameview") return FrameView.Execute();
      if (args.Length == 2 && args[0] == "--headset") return Headsets.Execute(args[1]);
      if (args.Length == 1 && args[0] == "--secure-install") {
          Integrity.ProtectInstallation(Application.StartupPath);
@@ -695,19 +949,61 @@ partial class MagicKeyboardTransfer {
  if(args.Length>0&&args[0]=="stop"){stop.Set();return 0;}
  if(!fresh)return 2;
  restore.Tick+=delegate{RestoreMode();};hold.Tick+=delegate{hold.Stop();if(held){longPress=true;Tap(20);QueueIcon();}};
- Profiles.Poll();check.Tick+=delegate{RefreshIcon();Profiles.Poll();};check.Start();
- quit.Tick+=delegate{if(stop.WaitOne(0))Application.Exit();};quit.Start();
- hook=SetWindowsHookEx(13,callback,GetModuleHandle(null),0);if(hook==IntPtr.Zero)return 3;
+ check.Tick+=delegate{
+     if(stop.WaitOne(0)){Application.Exit();return;}
+     if(dynamicIcon)RefreshIcon();
+     if(hook!=IntPtr.Zero)Profiles.Poll();
+ };check.Start();
+
+ if(Preference("KeyRemapping",1)!=0){
+     try{SetMapping(true);}catch(System.ComponentModel.Win32Exception){return 3;}
+     Profiles.Poll();
+ }
  using(var icon=new NotifyIcon()){
- icon.Icon=System.Drawing.Icon.ExtractAssociatedIcon(Application.ExecutablePath);icon.Text="Magic Keyboard Transfer";
+ icon.Icon=System.Drawing.Icon.ExtractAssociatedIcon(Application.ExecutablePath);icon.Text="Magic Tray Tool";
  AppDialog.Language=Locale();icon.ContextMenuStrip=new Popup(AppDialog.Language);
+ // Use the same hidden tray owner as a native right click. Never activate the popup itself.
+ var showTrayMenu=typeof(NotifyIcon).GetMethod("ShowContextMenu",
+     System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic,
+     null,Type.EmptyTypes,null);
+ var menu=(Popup)icon.ContextMenuStrip;
+ MouseButtons dismiss=MouseButtons.None;
+ int closedAt=0;
+ Point closedPoint=Point.Empty;
+ bool outside=false;
+ menu.Closed+=delegate(object sender,ToolStripDropDownClosedEventArgs e){
+     // Explorer may take focus before delivering the tray button-down message.
+     outside=e.CloseReason==ToolStripDropDownCloseReason.AppFocusChange||
+             e.CloseReason==ToolStripDropDownCloseReason.AppClicked;
+     closedAt=Environment.TickCount;
+     closedPoint=Cursor.Position;
+ };
+ icon.MouseDown+=delegate(object sender,MouseEventArgs e){
+     if(e.Button!=MouseButtons.Left&&e.Button!=MouseButtons.Right)return;
+     var click=Cursor.Position;
+     menu.CaptureClick(click);
+     var delta=click-new Size(closedPoint);
+     bool justClosed=outside&&unchecked((uint)(Environment.TickCount-closedAt))<180u&&
+                     Math.Abs(delta.X)<=SystemInformation.DragSize.Width&&Math.Abs(delta.Y)<=SystemInformation.DragSize.Height;
+     outside=false;
+     dismiss=menu.Visible||justClosed?e.Button:MouseButtons.None;
+     // WinForms attempts to reopen the right-click menu before MouseUp.
+     menu.SuppressOpen=dismiss==MouseButtons.Right;
+     if(menu.Visible)menu.Close();
+ };
+ icon.MouseUp+=delegate(object sender,MouseEventArgs e){
+     if(e.Button==dismiss){menu.ClearClick();dismiss=MouseButtons.None;menu.SuppressOpen=false;return;}
+     if(e.Button!=MouseButtons.Left||menu.Visible)return;
+     if(showTrayMenu!=null)showTrayMenu.Invoke(icon,null);
+     else menu.Show(Cursor.Position,ToolStripDropDownDirection.AboveLeft);
+ };
   dispatch=new Control();IntPtr handle=dispatch.Handle;
  images[0]=icon.Icon;for(int j=1;j<4;j++)images[j]=MakeIcon(images[0],j);
  tray=icon;RefreshIcon();icon.Visible=true;
  if (args.Length==1 && args[0]=="--check-updates") dispatch.BeginInvoke((MethodInvoker)delegate { Updates.Manual(Locale()); });
  Reminder.Start();Updates.Start();Application.Run();tray=null;icon.Visible=false;
  foreach(var image in images)image.Dispose();}
- UnhookWindowsHookEx(hook);return 0;}}
+ if(hook!=IntPtr.Zero)UnhookWindowsHookEx(hook);return 0;}}
 }
 
 
@@ -729,13 +1025,22 @@ class Profiles {
  interface ProfilesEnum{void Clone(); [PreserveSig]int Next(uint count,out Profile p,out uint fetched);}
  static System.Collections.Generic.List<Profile> list=new System.Collections.Generic.List<Profile>();
  static int current=-1,previous=-1,cn=-1;
- public static bool Pinyin(){try{return Read().cls==new Guid("81D4E9C9-1D3B-41BC-9E6C-4B40BF79E35E");}catch(COMException){return false;}}
+ static readonly Guid pinyinId=new Guid("81D4E9C9-1D3B-41BC-9E6C-4B40BF79E35E");
+ public static bool Pinyin(){try{return Read().cls==pinyinId;}catch(COMException){return false;}}
  static void Load(){
  ProfilesEnum e;m.EnumProfiles(0,out e);Profile p;uint got;
  while(e.Next(1,out p,out got)==0&&got==1){
  if((p.flags&2)!=0&&(p.type==2||p.category==cat))list.Add(p);}
  Marshal.ReleaseComObject(e);}
- public static int Index(){if(list.Count==0)Load();Profile p=Read();return list.FindIndex(q=>q.lang==p.lang&&q.profile==p.profile&&(p.type==1||p.layout==q.layout));}
+ public static int Index(){
+     if(list.Count==0)Load();
+     Profile p=Read();
+     for(int i=0;i<list.Count;i++){
+         Profile q=list[i];
+         if(q.lang==p.lang&&q.profile==p.profile&&(p.type==1||p.layout==q.layout))return i;
+     }
+     return -1;
+ }
  static void Remember(int i){if(i<0||i==current)return;previous=current;current=i;if((list[i].lang&1023)==4)cn=i;}
  public static void Poll(){try{Remember(Index());}catch(COMException){}}
  public static void Change(int mode){try{int i=Index();if(i<0||list.Count<2)return;Remember(i);
